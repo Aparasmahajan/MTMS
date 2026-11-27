@@ -185,7 +185,7 @@ public class StepUseCases {
     for (UUID definitionId : definitionIds == null ? List.<UUID>of() : definitionIds) {
       Steps.Definition definition = requireDefinition(projectId, definitionId);
       steps.insertEntry(
-          new Steps.Entry(UUID.randomUUID(), list.id(), definition.id(), order++));
+          new Steps.Entry(UUID.randomUUID(), list.id(), definition.id(), order++, Instant.now()));
     }
 
     support.record(
@@ -251,7 +251,8 @@ public class StepUseCases {
     }
 
     Steps.Entry entry =
-        new Steps.Entry(UUID.randomUUID(), listId, definitionId, nextOrderIndex(existing));
+        new Steps.Entry(
+            UUID.randomUUID(), listId, definitionId, nextOrderIndex(existing), Instant.now());
     steps.insertEntry(entry);
 
     support.recordProjectChange(
@@ -392,7 +393,8 @@ public class StepUseCases {
       int order = 0;
       for (Steps.ResolvedEntry entry : resolved.entries()) {
         steps.insertEntry(
-            new Steps.Entry(UUID.randomUUID(), copy.id(), entry.definition().id(), order++));
+            new Steps.Entry(
+                UUID.randomUUID(), copy.id(), entry.definition().id(), order++, Instant.now()));
       }
       applied++;
     }
@@ -479,7 +481,8 @@ public class StepUseCases {
       int order = 0;
       for (Steps.ResolvedEntry entry : resolved.entries()) {
         steps.insertEntry(
-            new Steps.Entry(UUID.randomUUID(), copy.id(), entry.definition().id(), order++));
+            new Steps.Entry(
+                UUID.randomUUID(), copy.id(), entry.definition().id(), order++, Instant.now()));
       }
       attached++;
     }

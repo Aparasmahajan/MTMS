@@ -228,7 +228,9 @@ public class SubModuleUseCases {
     UUID projectId = actor.projectId();
     Modules.SubModule module = requireSubModule(projectId, subModuleId);
 
+    name = name.trim();
     List<Modules.SubActivity> existing = modules.subActivities(subModuleId);
+    requireUniqueSubActivityName(existing, name, null);
     if (existing.isEmpty()) {
       modules.deleteSubModuleOwnCells(subModuleId);
     }
@@ -239,7 +241,7 @@ public class SubModuleUseCases {
 
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",
-        "subActivity added — " + name, module.id(), subActivity.id());
+        "sub-activity added — " + name, module.id(), subActivity.id());
     support.bump(projectId);
     return subActivity.id();
   }
@@ -253,13 +255,30 @@ public class SubModuleUseCases {
     Modules.SubActivity subActivity =
         modules
             .subActivity(subModuleId, subActivityId)
-            .orElseThrow(() -> ServiceException.notFound("That subActivity is not on this module."));
+            .orElseThrow(() -> ServiceException.notFound("That sub-activity is not on this sub-module."));
 
+    name = name.trim();
+    requireUniqueSubActivityName(modules.subActivities(subModuleId), name, subActivityId);
     modules.renameSubActivity(subActivityId, name);
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",
-        "subActivity renamed — " + subActivity.name() + " → " + name, subModuleId, subActivityId);
+        "sub-activity renamed — " + subActivity.name() + " → " + name, subModuleId, subActivityId);
     support.bump(projectId);
+  }
+
+  /**
+   * Two sub-activities with one name are two matrix rows nobody can tell apart, and a rename
+   * could produce them although adding could too — neither checked. Case-insensitive, because
+   * "Deletion" and "deletion" are the same row to anybody reading the matrix.
+   */
+  private static void requireUniqueSubActivityName(
+      List<Modules.SubActivity> existing, String name, UUID except) {
+    for (Modules.SubActivity other : existing) {
+      if (!other.id().equals(except) && other.name().trim().equalsIgnoreCase(name)) {
+        throw ServiceException.conflict(
+            "This sub-module already has a sub-activity called " + other.name() + ".");
+      }
+    }
   }
 
   @Transactional
@@ -271,13 +290,13 @@ public class SubModuleUseCases {
     Modules.SubActivity subActivity =
         modules
             .subActivity(subModuleId, subActivityId)
-            .orElseThrow(() -> ServiceException.notFound("That subActivity is not on this module."));
+            .orElseThrow(() -> ServiceException.notFound("That sub-activity is not on this sub-module."));
 
     modules.deleteSubActivity(subActivityId);
 
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",
-        "subActivity deleted — " + subActivity.name(), subModuleId, null);
+        "sub-activity deleted — " + subActivity.name(), subModuleId, null);
     support.bump(projectId);
   }
 

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, EmptyRow } from '@/components/primitives';
 import { send } from '@/lib/client/api';
+import { organisationDeniedReason } from '@/lib/shared/permissions';
 import type { Snapshot } from '@/lib/shared/views';
 
 /**
@@ -92,8 +93,14 @@ function HoverList({
 }
 
 export function RolesPanel() {
-  const { snapshot, apply, can, reasonFor, setNotice } = useTracker();
-  const canManage = can('admin.roles.manage');
+  const { snapshot, apply, setNotice } = useTracker();
+  // Roles belong to the organisation, so the service asks for this key organisation-wide. A
+  // project admin holds it on their project, and `can` counts that, which drew live controls
+  // the service then refused.
+  const canManage =
+    snapshot.me.is_super_admin === true ||
+    (snapshot.me.organisation_permissions ?? []).includes('admin.roles.manage');
+  const reasonFor = organisationDeniedReason;
 
   const [name, setName] = useState('');
   const [note, setNote] = useState('');

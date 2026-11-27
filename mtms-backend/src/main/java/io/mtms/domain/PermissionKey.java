@@ -91,6 +91,11 @@ public enum PermissionKey {
     return "You do not have " + label.toLowerCase() + " (" + wire + ") in this project";
   }
 
+  /** For an action that changes the whole organisation, where holding it on a project is not enough. */
+  public String organisationDeniedReason() {
+    return "You do not have " + label.toLowerCase() + " (" + wire + ") across the organisation";
+  }
+
   /** Grouping drives the layout of the Access screen's permission grid. */
   public record Group(String label, List<PermissionKey> keys) {}
 

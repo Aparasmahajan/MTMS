@@ -755,6 +755,7 @@ function route(snapshot: Snapshot, path: string, method: string, body: Body): Re
     if (!String(body.name ?? '').trim()) {
       throw new ApiError('validation_failed', 'A sub-activity needs a name.', 422);
     }
+    requireUniqueSubActivity(module, String(body.name).trim());
 
     // Adding the first subactivity moves the module's own row onto it, so readiness
     // does not jump when a module gains its first child.
@@ -783,7 +784,7 @@ function route(snapshot: Snapshot, path: string, method: string, body: Body): Re
       audited(replaceModule(snapshot, updated), {
         scope: 'module',
         label: 'MODULE',
-        what: `subactivity added: ${created.name}`,
+        what: `sub-activity added — ${created.name}`,
         moduleId: module.id,
       }),
     );
@@ -794,9 +795,10 @@ function route(snapshot: Snapshot, path: string, method: string, body: Body): Re
     must(snapshot, 'module.edit');
     const module = moduleOf(snapshot, subEdit.id!);
     const existing = module.sub_activities.find((sub) => sub.id === subEdit.subId);
-    if (!existing) throw new ApiError('not_found', 'That subActivity is not on this module.', 404);
+    if (!existing) throw new ApiError('not_found', 'That sub-activity is not on this sub-module.', 404);
     const name = String(body.name ?? '').trim();
     if (!name) throw new ApiError('validation_failed', 'A sub-activity needs a name.', 422);
+    requireUniqueSubActivity(module, name, existing.id);
     const updated: SubModuleView = {
       ...module,
       sub_activities: module.sub_activities.map((sub) => (sub.id === existing.id ? { ...sub, name } : sub)),
@@ -805,7 +807,7 @@ function route(snapshot: Snapshot, path: string, method: string, body: Body): Re
       audited(replaceModule(snapshot, updated), {
         scope: 'module',
         label: 'MODULE',
-        what: `subActivity renamed — ${existing.name} → ${name}`,
+        what: `sub-activity renamed — ${existing.name} → ${name}`,
         moduleId: module.id,
       }),
     );
@@ -3314,4 +3316,14 @@ function routeAccessExtras(snapshot: Snapshot, at: At, body: Body): Result | nul
   }
 
   return null;
+}
+
+/** Mirrors SubModuleUseCases: two sub-activities with one name are two rows nobody can tell apart. */
+function requireUniqueSubActivity(module: SubModuleView, name: string, except?: string): void {
+  const clash = module.sub_activities.find(
+    (sub) => sub.id !== except && sub.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  if (clash) {
+    throw new ApiError('conflict', `This sub-module already has a sub-activity called ${clash.name}.`, 409);
+  }
 }

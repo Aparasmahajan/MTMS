@@ -439,7 +439,8 @@ final class Rows {
               Sql.uuid(rs, "id"),
               Sql.uuid(rs, "step_list_id"),
               Sql.uuid(rs, "step_definition_id"),
-              rs.getInt("order_index"));
+              rs.getInt("order_index"),
+              Sql.instant(rs, "created_at"));
 
   static final RowMapper<Steps.Progress> STEP_PROGRESS =
       (rs, n) ->

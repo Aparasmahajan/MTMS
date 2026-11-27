@@ -4,6 +4,7 @@ import io.mtms.application.Actor;
 import io.mtms.application.usecase.PlatformUseCases;
 import io.mtms.domain.model.Tenancy;
 import io.mtms.domain.view.PlatformView;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.Map;
 import java.util.UUID;
@@ -53,7 +54,7 @@ public class PlatformController {
    */
   @PostMapping("/organisations")
   public ApiResponse.Success<PlatformView> create(
-      @RequestBody CreateOrganisationRequest request, Actor actor) {
+      @Valid @RequestBody CreateOrganisationRequest request, Actor actor) {
 
     PlatformUseCases.CreatedOrganisation created =
         platform.createOrganisation(
@@ -83,7 +84,7 @@ public class PlatformController {
    */
   @PostMapping("/organisations/{id}/projects")
   public ApiResponse.Success<PlatformView> createProject(
-      @PathVariable("id") UUID tenantId, @RequestBody CreateProjectRequest request, Actor actor) {
+      @PathVariable("id") UUID tenantId, @Valid @RequestBody CreateProjectRequest request, Actor actor) {
 
     UUID projectId =
         platform.createProject(
@@ -106,7 +107,7 @@ public class PlatformController {
   @PostMapping("/projects/{id}/admins")
   public ApiResponse.Success<PlatformView> addProjectAdministrator(
       @PathVariable("id") UUID projectId,
-      @RequestBody AdministratorRequest request,
+      @Valid @RequestBody AdministratorRequest request,
       Actor actor) {
 
     // The grant first, on its own line. Java evaluates arguments left to right, so building
@@ -139,7 +140,7 @@ public class PlatformController {
   @PostMapping("/organisations/{id}/admins")
   public ApiResponse.Success<PlatformView> addOrganisationAdministrator(
       @PathVariable("id") UUID tenantId,
-      @RequestBody AdministratorRequest request,
+      @Valid @RequestBody AdministratorRequest request,
       Actor actor) {
 
     PlatformUseCases.AssignedAdministrator assigned =
@@ -208,7 +209,7 @@ public class PlatformController {
    */
   @PatchMapping("/organisations/{id}/status")
   public ApiResponse.Success<PlatformView> setStatus(
-      @PathVariable("id") UUID tenantId, @RequestBody StatusRequest request, Actor actor) {
+      @PathVariable("id") UUID tenantId, @Valid @RequestBody StatusRequest request, Actor actor) {
 
     Tenancy.TenantStatus status =
         switch (request.status().toLowerCase()) {

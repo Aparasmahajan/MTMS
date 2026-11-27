@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -122,7 +123,7 @@ public final class SnapshotProjection {
         roleViews(access),
         userViews(actor, access, data.tenant(), allProjects),
         memberViews(actor, access, data.project().id(), allProjects),
-        invitationViews(access, data.tenant(), allProjects),
+        invitationViews(actor, access, data.tenant(), data.project().id(), allProjects),
         stepLibraryViews(data, stepContext),
         inbox.stream()
             .map(
@@ -773,6 +774,10 @@ public final class SnapshotProjection {
     Map<UUID, Tenancy.Role> roleById = new HashMap<>();
     access.roles().forEach(role -> roleById.put(role.id(), role));
 
+    // What the reader holds organisation-wide — the bar AccessUseCases.requireNotOutranked
+    // holds a target's permissions against.
+    Set<String> readerHolds = new HashSet<>(organisationPermissions(actor, access));
+
     return access.users().stream()
         .map(
             user -> {
@@ -787,6 +792,16 @@ public final class SnapshotProjection {
               boolean removed = user.status() == Tenancy.UserStatus.DEACTIVATED;
               boolean self = user.id().equals(actor.userId());
               boolean protectedSuperAdmin = user.isSuperAdmin() && !actor.isSuperAdmin();
+              boolean outranked =
+                  !actor.isSuperAdmin()
+                      && !self
+                      && (user.isSuperAdmin()
+                          || memberships.stream()
+                              .map(m -> roleById.get(m.roleId()))
+                              .filter(java.util.Objects::nonNull)
+                              .flatMap(role -> role.permissions().stream())
+                              .map(PermissionKey::wire)
+                              .anyMatch(key -> !readerHolds.contains(key)));
 
               // The same three refusals the use case enforces, in the same order, so the
               // disabled control and the error it would have produced never disagree. They are
@@ -799,7 +814,13 @@ public final class SnapshotProjection {
                           ? user.displayName()
                               + " is a platform super administrator — only another super"
                               + " administrator can remove them"
-                          : removed ? user.displayName() + " is already removed" : null;
+                          : removed
+                              ? user.displayName() + " is already removed"
+                              : outranked
+                                  ? user.displayName()
+                                      + " holds permissions you do not — only somebody with at"
+                                      + " least their access can remove them"
+                                  : null;
 
               return new Views.OrgUserView(
                   user.id().toString(),
@@ -823,7 +844,8 @@ public final class SnapshotProjection {
                   (int) memberships.stream().filter(m -> m.projectId() != null).count(),
                   user.isSuperAdmin(),
                   lockedReason == null,
-                  lockedReason);
+                  lockedReason,
+                  outranked);
             })
         .toList();
   }
@@ -874,13 +896,25 @@ public final class SnapshotProjection {
         .toList();
   }
 
+  /**
+   * Invitations the reader may see. An organisation administrator sees every one; anybody else
+   * sees only the open project's. A project admin was being shown who had been invited to other
+   * projects, and to every project, which is not theirs to know.
+   */
   private List<Views.InvitationView> invitationViews(
-      AccessData access, Tenancy.Tenant tenant, List<Projects.Project> projects) {
+      Actor actor,
+      AccessData access,
+      Tenancy.Tenant tenant,
+      UUID openProjectId,
+      List<Projects.Project> projects) {
 
     Map<UUID, Tenancy.Role> roleById = new HashMap<>();
     access.roles().forEach(role -> roleById.put(role.id(), role));
+    boolean seesAll =
+        organisationPermissions(actor, access).contains(PermissionKey.ADMIN_USERS_MANAGE.wire());
 
     return access.invitations().stream()
+        .filter(invitation -> seesAll || openProjectId.equals(invitation.projectId()))
         .sorted(Comparator.comparing(Tenancy.Invitation::invitedAt).reversed())
         .map(
             invitation ->

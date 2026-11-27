@@ -7,6 +7,7 @@ import io.mtms.application.usecase.StepUseCases;
 import io.mtms.domain.model.Scope;
 import io.mtms.domain.model.Steps;
 import io.mtms.domain.view.Snapshot;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.UUID;
@@ -100,7 +101,7 @@ public class StepController {
       List<UUID> stepIds) {}
 
   @PostMapping("/lists")
-  public ApiResponse.Success<Snapshot> createList(@RequestBody ListRequest request, Actor actor) {
+  public ApiResponse.Success<Snapshot> createList(@Valid @RequestBody ListRequest request, Actor actor) {
     steps.createList(
         actor,
         scope(request.scopeType()),
@@ -158,7 +159,7 @@ public class StepController {
    */
   @PostMapping("/lists/{id}/apply")
   public ApiResponse.Success<Snapshot> applyToModule(
-      @PathVariable("id") UUID listId, @RequestBody ApplyRequest request, Actor actor) {
+      @PathVariable("id") UUID listId, @Valid @RequestBody ApplyRequest request, Actor actor) {
 
     int applied = steps.applyToModule(actor, listId, request.moduleName());
     return ApiResponse.ok(snapshots.of(actor), java.util.Map.of("applied", applied));
@@ -189,7 +190,7 @@ public class StepController {
 
   @PatchMapping("/entries/{id}")
   public ApiResponse.Success<Snapshot> setState(
-      @PathVariable("id") UUID entryId, @RequestBody StateRequest request, Actor actor) {
+      @PathVariable("id") UUID entryId, @Valid @RequestBody StateRequest request, Actor actor) {
 
     steps.setState(actor, entryId, state(request.state()), request.reason());
     return ApiResponse.ok(snapshots.of(actor));
@@ -201,7 +202,7 @@ public class StepController {
 
   @PostMapping("/entries/{id}/comments")
   public ApiResponse.Success<Snapshot> comment(
-      @PathVariable("id") UUID entryId, @RequestBody CommentRequest request, Actor actor) {
+      @PathVariable("id") UUID entryId, @Valid @RequestBody CommentRequest request, Actor actor) {
 
     steps.comment(actor, entryId, request.body());
     return ApiResponse.ok(snapshots.of(actor));

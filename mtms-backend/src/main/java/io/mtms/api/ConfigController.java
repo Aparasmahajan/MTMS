@@ -6,6 +6,7 @@ import io.mtms.application.SnapshotService;
 import io.mtms.application.usecase.ConfigUseCases;
 import io.mtms.domain.model.Projects;
 import io.mtms.domain.view.Snapshot;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Locale;
@@ -39,7 +40,7 @@ public class ConfigController {
 
   @PostMapping("/columns")
   public ApiResponse.Success<Snapshot> addColumn(
-      @RequestBody ColumnRequest request, Actor actor) {
+      @Valid @RequestBody ColumnRequest request, Actor actor) {
 
     config.addColumn(
         actor,
@@ -73,7 +74,7 @@ public class ConfigController {
    */
   @PostMapping("/columns/grouped")
   public ApiResponse.Success<Snapshot> addGroupedColumn(
-      @RequestBody GroupedColumnRequest request, Actor actor) {
+      @Valid @RequestBody GroupedColumnRequest request, Actor actor) {
 
     config.addEnvironmentColumns(
         actor, request.groupKey(), request.groupLabel(), request.full(), request.allowed());
@@ -164,7 +165,7 @@ public class ConfigController {
    */
   @PostMapping("/lists")
   public ApiResponse.Success<Snapshot> changeListValue(
-      @RequestBody ListValueRequest request, Actor actor) {
+      @Valid @RequestBody ListValueRequest request, Actor actor) {
 
     Projects.ConfigList list = Projects.ConfigList.fromWire(request.list());
     String action =

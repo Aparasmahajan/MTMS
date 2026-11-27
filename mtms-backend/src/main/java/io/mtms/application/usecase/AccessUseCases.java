@@ -1078,9 +1078,8 @@ public class AccessUseCases {
     Set<PermissionKey> held = permissionsOf(actor.tenantId(), actor.userId(), true);
     if (!held.contains(key)) {
       throw ServiceException.forbidden(
-          key.deniedReason()
-              + " This is an organisation-wide action, so it has to be held across the whole"
-              + " organisation, not on one project.");
+          key.organisationDeniedReason()
+              + ". This changes every project, so holding it on one project is not enough.");
     }
     return held;
   }

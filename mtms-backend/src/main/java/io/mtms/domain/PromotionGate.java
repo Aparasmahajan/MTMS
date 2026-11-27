@@ -59,7 +59,7 @@ public final class PromotionGate {
     checks.add(
         new DriftViews.GateCheck(
             "Every counted deliverable is Loaded in prod",
-            subModules.isEmpty() ? "no subModules" : "lowest module " + lowest + "%",
+            subModules.isEmpty() ? "no sub-modules" : "lowest module " + lowest + "%",
             !subModules.isEmpty() && lowest == 100));
 
     checks.add(

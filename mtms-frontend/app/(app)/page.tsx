@@ -118,7 +118,7 @@ export default function DashboardPage() {
       <PageTitle
         kicker={`${snapshot.org.name} / ${snapshot.project.key}`}
         title="Prod readiness"
-        lede={`${subModules.length} ${words.subModule.lowerMany} across ${byModule.length} ${words.module.lowerMany}. A ${words.subModule.lower} is one ${words.module.lower} plus one piece of work on it; readiness is measured per deliverable.`}
+        lede={`${subModules.length} ${subModules.length === 1 ? words.subModule.lower : words.subModule.lowerMany} across ${byModule.length} ${byModule.length === 1 ? words.module.lower : words.module.lowerMany}. A ${words.subModule.lower} is one ${words.module.lower} plus one piece of work on it; readiness is measured per deliverable.`}
         actions={
           <>
             <Link href="/matrix" className="btn btn-secondary">

@@ -848,7 +848,7 @@ export function SubModuleScreen() {
               ))}
             {snapshot.audit.filter((entry) => entry.sub_module_id === subModule.id).length === 0 ? (
               <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
-                No changes recorded against this subModule.
+                No changes recorded against this sub-module.
               </div>
             ) : null}
           </div>
@@ -889,7 +889,7 @@ export function SubModuleScreen() {
             ))}
             {!subModule.last_run ? (
               <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
-                No run has reported against this subModule.
+                No run has reported against this sub-module.
               </div>
             ) : null}
           </div>

@@ -216,6 +216,15 @@ export function permissionDeniedReason(key: PermissionKey): string {
   return `You do not have ${PERMISSION_LABELS[key].toLowerCase()} (${key}) in this project`;
 }
 
+/**
+ * The same, for an action that changes the whole organisation — roles, organisation members,
+ * other people's passwords. Holding the key on the open project is not enough for these, so
+ * "in this project" would be wrong: a project admin does hold it there.
+ */
+export function organisationDeniedReason(key: PermissionKey): string {
+  return `You do not have ${PERMISSION_LABELS[key].toLowerCase()} (${key}) across the organisation`;
+}
+
 /** Nobody can grant a permission they do not themselves hold. */
 export function unGrantablePermissions(
   granterPermissions: ReadonlySet<PermissionKey>,

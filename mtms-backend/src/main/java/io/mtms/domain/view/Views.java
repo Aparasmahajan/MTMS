@@ -166,6 +166,9 @@ public final class Views {
    *     {@code lockedReason} saying why. Gating rather than hiding: a control that vanishes
    *     teaches nothing, and the three reasons here (it is you, they are a super admin, they
    *     are already removed) are all things worth reading.
+   * @param outranked true when they hold a permission the reader does not hold organisation-wide.
+   *     The service then refuses to remove them, reset their password or change their
+   *     organisation-wide access, so the screen greys those out rather than offering them.
    */
   public record OrgUserView(
       String id,
@@ -179,7 +182,8 @@ public final class Views {
       int projectCount,
       boolean superAdmin,
       boolean removable,
-      String lockedReason) {}
+      String lockedReason,
+      boolean outranked) {}
 
   /**
    * One person's access to the project currently open.

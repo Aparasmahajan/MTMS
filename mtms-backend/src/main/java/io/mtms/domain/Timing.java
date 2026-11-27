@@ -220,15 +220,17 @@ public final class Timing {
       if (!list.isArchived() && list.scopeType() != Scope.MODULE) {
         workable.add(entry.id());
       }
-      // When this step started being outstanding. There is no per-entry timestamp, so this is
-      // the later of when its list was created and when the step itself was defined. The list
-      // alone overstated badly for a step added to an old checklist — a step defined yesterday
-      // on a list from March read as three months. A step defined long ago and added to an old
-      // list late is still overstated; only a timestamp on the entry would fix that.
-      Instant attached = list.createdAt();
-      Instant defined = definitionCreated.get(entry.definitionId());
-      if (attached == null || (defined != null && defined.isAfter(attached))) {
-        attached = defined;
+      // When this step started being outstanding: when it was put on the list, recorded since
+      // V4. Older entries have no such time, so for them it is the later of when the list was
+      // created and when the step was defined — the list alone read a step defined yesterday on
+      // a list from March as three months outstanding.
+      Instant attached = entry.createdAt();
+      if (attached == null) {
+        attached = list.createdAt();
+        Instant defined = definitionCreated.get(entry.definitionId());
+        if (attached == null || (defined != null && defined.isAfter(attached))) {
+          attached = defined;
+        }
       }
       if (attached != null) {
         attachedAt.put(entry.id(), attached);

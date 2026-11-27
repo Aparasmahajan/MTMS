@@ -177,6 +177,11 @@ export interface OrgUserView {
   /** False when the reader may not remove them from the organisation; `locked_reason` says why. */
   removable: boolean;
   locked_reason?: string | null;
+  /**
+   * They hold a permission the reader does not hold organisation-wide, so the service refuses
+   * to reset their password or change their organisation-wide access. Absent from older servers.
+   */
+  outranked?: boolean;
 }
 
 /** One person's access to the project currently open. */
