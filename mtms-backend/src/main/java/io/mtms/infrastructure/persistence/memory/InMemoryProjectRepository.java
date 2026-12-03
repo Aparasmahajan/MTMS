@@ -6,6 +6,7 @@ import io.mtms.application.port.DiscussionRepository;
 import io.mtms.application.port.OwnerRepository;
 import io.mtms.application.port.StepRepository;
 import io.mtms.application.port.ProcessRepository;
+import io.mtms.application.port.TicketRepository;
 import io.mtms.application.port.WorkRepository;
 import io.mtms.domain.StatusVocabulary;
 import io.mtms.domain.model.Modules;
@@ -32,6 +33,7 @@ public class InMemoryProjectRepository implements ProjectRepository {
   private final DiscussionRepository discussions;
   private final WorkRepository work;
   private final ProcessRepository process;
+  private final TicketRepository tickets;
 
   public InMemoryProjectRepository(
       InMemoryDatabase db, StepRepository steps, OwnerRepository owners, DiscussionRepository discussions) {
@@ -47,7 +49,6 @@ public class InMemoryProjectRepository implements ProjectRepository {
     this(db, steps, owners, discussions, work, null);
   }
 
-  @org.springframework.beans.factory.annotation.Autowired
   public InMemoryProjectRepository(
       InMemoryDatabase db,
       StepRepository steps,
@@ -55,12 +56,25 @@ public class InMemoryProjectRepository implements ProjectRepository {
       DiscussionRepository discussions,
       WorkRepository work,
       ProcessRepository process) {
+    this(db, steps, owners, discussions, work, process, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public InMemoryProjectRepository(
+      InMemoryDatabase db,
+      StepRepository steps,
+      OwnerRepository owners,
+      DiscussionRepository discussions,
+      WorkRepository work,
+      ProcessRepository process,
+      TicketRepository tickets) {
     this.db = db;
     this.steps = steps;
     this.owners = owners;
     this.discussions = discussions;
     this.work = work;
     this.process = process;
+    this.tickets = tickets;
   }
 
   @Override
@@ -92,7 +106,6 @@ public class InMemoryProjectRepository implements ProjectRepository {
             db.links.stream().filter(l -> subModuleIds.contains(l.subModuleId())).toList(),
             db.runs.stream().filter(r -> subModuleIds.contains(r.subModuleId())).toList(),
             db.library.stream().filter(e -> e.tenantId().equals(tenantId)).toList(),
-            db.defects.stream().filter(d -> d.projectId().equals(projectId)).toList(),
             db.audit.stream().filter(a -> a.projectId().equals(projectId)).toList(),
             db.driftDeliverables.stream().filter(d -> d.projectId().equals(projectId)).toList(),
             db.driftObservations.stream().filter(o -> o.projectId().equals(projectId)).toList(),
@@ -105,7 +118,8 @@ public class InMemoryProjectRepository implements ProjectRepository {
                 ? null
                 : work.load(
                     projectId, java.time.LocalDate.now().minusDays(WorkRepository.HISTORY_DAYS)),
-            process == null ? null : process.load(projectId)));
+            process == null ? null : process.load(projectId),
+            tickets == null ? null : tickets.load(projectId)));
   }
 
   @Override

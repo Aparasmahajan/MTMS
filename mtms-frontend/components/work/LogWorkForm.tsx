@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTracker } from '@/components/TrackerProvider';
 import { send } from '@/lib/client/api';
 import { useBusy } from '@/lib/client/useBusy';
 import { addDays, parseHours, today, workOf } from '@/lib/shared/schedule';
 import type { Snapshot, WorkLogView } from '@/lib/shared/views';
-import type { LoggableSubModule } from './loggable';
+import { SearchSelect } from '@/components/SearchSelect';
+import { optionOf, type LoggableSubModule } from './loggable';
 
 /**
  * One day's work: what was done, on what, optionally how long and what is in the way.
@@ -28,7 +29,7 @@ export function LogWorkForm({
   onDone?: () => void;
   compact?: boolean;
 }) {
-  const { snapshot, apply } = useTracker();
+  const { snapshot, apply, words } = useTracker();
   const { settings } = workOf(snapshot);
   const [busy, run] = useBusy();
 
@@ -43,7 +44,17 @@ export function LogWorkForm({
   const [blocker, setBlocker] = useState(editing?.blocker ?? '');
   const [problem, setProblem] = useState('');
 
-  const option = options.find((candidate) => candidate.id === subModuleId);
+  // An entry being changed may sit on a sub-module its author is no longer assigned to; it
+  // still has to be shown as it is.
+  const known = useMemo(() => {
+    if (!editing || options.some((candidate) => candidate.id === editing.sub_module_id)) return options;
+    const row = snapshot.sub_modules.find((candidate) => candidate.id === editing.sub_module_id);
+    return row ? [optionOf(row), ...options] : options;
+  }, [editing, options, snapshot.sub_modules]);
+  const option = known.find((candidate) => candidate.id === subModuleId);
+  const modules = Array.from(new Set(known.map((candidate) => candidate.moduleName)));
+  const [moduleName, setModuleName] = useState(option?.moduleName ?? modules[0] ?? '');
+  const inModule = known.filter((candidate) => candidate.moduleName === moduleName);
   const earliest = addDays(today(), -settings.edit_window_days);
 
   if (options.length === 0 && !editing) {
@@ -66,6 +77,14 @@ export function LogWorkForm({
     }
     if (parsed != null && parsed > settings.max_hours_per_day) {
       setProblem(`At most ${settings.max_hours_per_day} hours a day in this project.`);
+      return;
+    }
+    if (!option) {
+      setProblem(`Choose the ${words.subModule.lower} this work was on.`);
+      return;
+    }
+    if (option.subActivities.length > 0 && !subActivityId) {
+      setProblem(`Choose which ${words.subActivity.lower} of ${option.name} this was on.`);
       return;
     }
     if (!summary.trim()) {
@@ -108,34 +127,58 @@ export function LogWorkForm({
       style={{ display: 'grid', gap: 'var(--space-2)' }}
     >
       <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-        {!editing && options.length > 1 ? (
-          <select
-            className="input"
-            value={subModuleId}
-            onChange={(event) => {
-              setSubModuleId(event.target.value);
-              setSubActivityId('');
-              setStepEntryId('');
-            }}
-            aria-label="Sub-module"
-            style={{ flex: '1 1 220px' }}
-          >
-            {options.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.label}
-              </option>
-            ))}
-          </select>
-        ) : null}
+        <select
+          className="input"
+          value={moduleName}
+          onChange={(event) => {
+            const next = event.target.value;
+            setModuleName(next);
+            const first = known.find((candidate) => candidate.moduleName === next);
+            setSubModuleId(first && known.filter((c) => c.moduleName === next).length === 1 ? first.id : '');
+            setSubActivityId('');
+            setStepEntryId('');
+          }}
+          aria-label={words.module.one}
+          title={words.module.one}
+          style={{ flex: '0 1 150px' }}
+        >
+          {modules.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <SearchSelect
+          ariaLabel={words.subModule.one}
+          placeholder={`${words.subModule.one} — type to search`}
+          style={{ flex: '1 1 220px' }}
+          value={subModuleId}
+          options={inModule.map((candidate) => ({
+            value: candidate.id,
+            label: candidate.name,
+            hint: candidate.subActivities.length
+              ? `${candidate.subActivities.length} ${candidate.subActivities.length === 1 ? words.subActivity.lower : words.subActivity.lowerMany}`
+              : undefined,
+          }))}
+          onChange={(next) => {
+            setSubModuleId(next);
+            const picked = known.find((candidate) => candidate.id === next);
+            setSubActivityId(picked && picked.subActivities.length === 1 ? (picked.subActivities[0]?.id ?? '') : '');
+            setStepEntryId('');
+          }}
+        />
         {option && option.subActivities.length > 0 ? (
           <select
             className="input"
             value={subActivityId}
             onChange={(event) => setSubActivityId(event.target.value)}
-            aria-label="Sub-activity"
-            style={{ flex: '0 1 180px' }}
+            aria-label={words.subActivity.one}
+            required
+            style={{ flex: '0 1 200px', borderColor: subActivityId ? undefined : 'var(--color-accent-800)' }}
           >
-            <option value="">Whole {option.label.split(' · ')[1] ?? 'sub-module'}</option>
+            <option value="" disabled>
+              {words.subActivity.one}…
+            </option>
             {option.subActivities.map((sub) => (
               <option key={sub.id} value={sub.id}>
                 {sub.name}
@@ -198,7 +241,7 @@ export function LogWorkForm({
         aria-label="Blocker"
       />
       <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
-        <button type="submit" className="btn btn-primary" disabled={busy || !subModuleId}>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
           {editing ? 'Save' : 'Log work'}
         </button>
         {editing && onDone ? (

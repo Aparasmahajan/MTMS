@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Chip, NotConfigured, StatusMarker } from '@/components/primitives';
+import { matchesQuery } from '@/lib/shared/search';
 import { send } from '@/lib/client/api';
 import { optimisticAdvance } from '@/lib/client/optimistic';
 import { assigneeLine } from '@/lib/shared/schedule';
@@ -48,11 +49,13 @@ const READINESS_FILTERS = ['All', 'Loaded in prod', 'Partial', 'Not started', 'H
 type ReadinessFilter = (typeof READINESS_FILTERS)[number];
 
 function MatrixScreen() {
-  const { snapshot, apply, can, reasonFor, setNotice, subModuleHref } = useTracker();
+  const { snapshot, apply, can, reasonFor, setNotice, subModuleHref, words } = useTracker();
   const router = useRouter();
   const params = useSearchParams();
 
   const moduleFilter = params.get('node') ?? 'All';
+  // Typed, so local state rather than the URL: a history entry per keystroke is noise.
+  const [search, setSearch] = useState('');
   const readyParam = params.get('ready') ?? 'All';
   const readyFilter: ReadinessFilter = (READINESS_FILTERS as readonly string[]).includes(readyParam)
     ? (readyParam as ReadinessFilter)
@@ -90,8 +93,20 @@ function MatrixScreen() {
       subModules = subModules.filter((subModule) => subModule.readiness > 0 && subModule.readiness < 100);
     else if (readyFilter === 'Not started') subModules = subModules.filter((subModule) => subModule.readiness === 0);
     else if (readyFilter === 'Has blanks') subModules = subModules.filter((subModule) => subModule.blank_count > 0);
+    if (search.trim()) {
+      subModules = subModules.filter((subModule) =>
+        matchesQuery(
+          {
+            value: subModule.id,
+            label: subModule.name,
+            hint: `${subModule.module_name} ${subModule.sub_activities.map((sub) => sub.name).join(' ')}`,
+          },
+          search,
+        ),
+      );
+    }
     return subModules;
-  }, [snapshot.sub_modules, moduleFilter, readyFilter]);
+  }, [snapshot.sub_modules, moduleFilter, readyFilter, search]);
 
   const groups = snapshot.config.module_names
     .map((moduleName) => ({
@@ -187,6 +202,20 @@ function MatrixScreen() {
         <div style={{ display: 'flex', gap: 'var(--space-6)', alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
             <div className="kicker" style={{ fontSize: 11, marginBottom: 'var(--space-1)' }}>
+              Search
+            </div>
+            <input
+              className="input"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={`${words.subModule.one} or ${words.subActivity.lower}…`}
+              aria-label={`Search ${words.subModule.lowerMany}`}
+              style={{ width: 220, padding: '3px 8px', fontSize: 13 }}
+            />
+          </div>
+          <div>
+            <div className="kicker" style={{ fontSize: 11, marginBottom: 'var(--space-1)' }}>
               Module
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
@@ -233,7 +262,7 @@ function MatrixScreen() {
           Loaded / Not Loaded tick — which environment it is loaded on is the column, not
           the status, and that is the whole point of the split.
         */}
-        {(['loaded', 'notloaded', 'pending', 'blank'] as const).map((key) => {
+        {(['loaded', 'notloaded', 'pending', 'notrequired', 'blank'] as const).map((key) => {
           const entry = STATUS_VOCABULARY[key]!;
           const tone = TONE_STYLE[entry.tone];
           return (

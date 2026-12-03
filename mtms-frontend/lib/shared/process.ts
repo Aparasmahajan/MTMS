@@ -26,3 +26,36 @@ export function processDueLine(step: ProcessStepView, now = today()): string | n
   if (days === 0) return 'due today';
   return `due in ${days} day${days === 1 ? '' : 's'} (${step.planned_date})`;
 }
+
+/** Where a sub-module stands in its process, for the Pipeline. */
+export interface PipelinePosition {
+  /** Index into the active stages, or `stages.length` when every stage is finished. */
+  index: number;
+  /** The stage it is at; null once finished. */
+  step: ProcessStepView | null;
+  /** Earlier stages it has moved past without finishing — usually a box nobody ticked. */
+  passed: ProcessStepView[];
+}
+
+const finished = (step: ProcessStepView) => step.status === 'done' || step.status === 'skipped';
+
+/**
+ * The stage a sub-module is at: the first unfinished stage after the furthest one with any
+ * activity. Measured from the furthest point rather than the first gap, so that one stage
+ * nobody marked does not hold a sub-module at the start while its deliverables reach prod —
+ * the stages it skipped over are returned in `passed`, for the card to point at.
+ */
+export function pipelinePosition(steps: ProcessStepView[]): PipelinePosition {
+  let furthest = -1;
+  steps.forEach((step, index) => {
+    if (step.status === 'in_progress' || step.status === 'done') furthest = index;
+  });
+  let index = Math.max(furthest, 0);
+  if (furthest >= 0 && finished(steps[furthest] as ProcessStepView)) index = furthest + 1;
+  while (index < steps.length && finished(steps[index] as ProcessStepView)) index += 1;
+  return {
+    index,
+    step: steps[index] ?? null,
+    passed: steps.slice(0, Math.min(index, steps.length)).filter((step) => !finished(step)),
+  };
+}

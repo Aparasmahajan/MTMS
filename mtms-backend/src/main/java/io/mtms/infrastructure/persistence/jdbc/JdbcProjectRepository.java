@@ -7,6 +7,7 @@ import io.mtms.application.port.DiscussionRepository;
 import io.mtms.application.port.OwnerRepository;
 import io.mtms.application.port.StepRepository;
 import io.mtms.application.port.ProcessRepository;
+import io.mtms.application.port.TicketRepository;
 import io.mtms.application.port.WorkRepository;
 import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Tenancy;
@@ -37,6 +38,7 @@ public class JdbcProjectRepository implements ProjectRepository {
   private final DiscussionRepository discussions;
   private final WorkRepository work;
   private final ProcessRepository process;
+  private final TicketRepository tickets;
 
   public JdbcProjectRepository(
       JdbcTemplate jdbc, ObjectMapper mapper, StepRepository steps, OwnerRepository owners, DiscussionRepository discussions) {
@@ -53,7 +55,6 @@ public class JdbcProjectRepository implements ProjectRepository {
     this(jdbc, mapper, steps, owners, discussions, work, null);
   }
 
-  @org.springframework.beans.factory.annotation.Autowired
   public JdbcProjectRepository(
       JdbcTemplate jdbc,
       ObjectMapper mapper,
@@ -62,6 +63,19 @@ public class JdbcProjectRepository implements ProjectRepository {
       DiscussionRepository discussions,
       WorkRepository work,
       ProcessRepository process) {
+    this(jdbc, mapper, steps, owners, discussions, work, process, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public JdbcProjectRepository(
+      JdbcTemplate jdbc,
+      ObjectMapper mapper,
+      StepRepository steps,
+      OwnerRepository owners,
+      DiscussionRepository discussions,
+      WorkRepository work,
+      ProcessRepository process,
+      TicketRepository tickets) {
     this.jdbc = new Db(jdbc);
     this.mapper = mapper;
     this.steps = steps;
@@ -69,6 +83,7 @@ public class JdbcProjectRepository implements ProjectRepository {
     this.discussions = discussions;
     this.work = work;
     this.process = process;
+    this.tickets = tickets;
   }
 
   /**
@@ -144,10 +159,6 @@ public class JdbcProjectRepository implements ProjectRepository {
                 Rows.run(mapper),
                 projectId),
             jdbc.query("SELECT * FROM module_library WHERE tenant_id = ?", Rows.LIBRARY_ENTRY, tenantId),
-            jdbc.query(
-                "SELECT * FROM defects WHERE project_id = ? ORDER BY created_at DESC",
-                Rows.DEFECT,
-                projectId),
             // Capped. The change feed shows the most recent, and a project two years old has
             // tens of thousands of rows that nothing on screen would ever reach.
             jdbc.query(
@@ -180,7 +191,8 @@ public class JdbcProjectRepository implements ProjectRepository {
                 ? null
                 : work.load(
                     projectId, java.time.LocalDate.now().minusDays(WorkRepository.HISTORY_DAYS)),
-            process == null ? null : process.load(projectId)));
+            process == null ? null : process.load(projectId),
+            tickets == null ? null : tickets.load(projectId)));
   }
 
   @Override

@@ -113,7 +113,7 @@ class PermissionsTest {
     void namesTheGap() {
       List<PermissionKey> ungrantable =
           Permissions.unGrantablePermissions(
-              Set.of(PermissionKey.PROJECT_VIEW, PermissionKey.DEFECT_CREATE),
+              Set.of(PermissionKey.PROJECT_VIEW, PermissionKey.TICKET_MANAGE),
               List.of("project.view", "admin.roles.manage", "fni.signoff"));
 
       assertEquals(

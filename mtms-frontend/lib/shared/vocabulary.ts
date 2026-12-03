@@ -12,7 +12,8 @@
  * status: it means someone forgot, and the dashboard counts it as a gap. That
  * distinction was the sheet's core failure and it is load-bearing here.
  */
-export type Tone = 'done' | 'part' | 'none' | 'blank';
+/** `na` — not required here: never outstanding, left out of readiness on both sides. */
+export type Tone = 'done' | 'part' | 'none' | 'blank' | 'na';
 
 export interface StatusEntry {
   label: string;
@@ -23,6 +24,9 @@ export interface StatusEntry {
 
 /** The empty string is the stored representation of "nothing recorded". */
 export const BLANK = '';
+
+/** The status every column accepts, whatever its own list: "this one does not apply here". */
+export const NOT_REQUIRED = 'notrequired';
 
 export const STATUS_VOCABULARY: Record<string, StatusEntry> = {
   blank: { label: 'Not filled', tone: 'blank', mark: '?' },
@@ -40,6 +44,7 @@ export const STATUS_VOCABULARY: Record<string, StatusEntry> = {
   completed: { label: 'Completed', tone: 'done', mark: '●' },
   notraised: { label: 'Not raised', tone: 'none', mark: '○' },
   raised: { label: 'Raised', tone: 'done', mark: '●' },
+  notrequired: { label: 'Not required', tone: 'na', mark: '–' },
 };
 
 export const BLANK_ENTRY = STATUS_VOCABULARY.blank as StatusEntry;
@@ -63,6 +68,7 @@ export const TONE_DESCRIPTION: Record<Tone, string> = {
   part: 'in progress',
   none: 'not done',
   blank: 'nothing recorded',
+  na: 'not required — left out of readiness',
 };
 
 /**
@@ -81,7 +87,15 @@ export const TONE_STYLE: Record<Tone, ToneStyle> = {
   none: { bg: 'transparent', fg: 'var(--color-neutral-600)', border: 'var(--color-neutral-300)' },
   // A never-filled cell wears a full ink border so gaps are conspicuous.
   blank: { bg: 'transparent', fg: 'var(--color-text)', border: 'var(--color-text)' },
+  // Greyed: recorded on purpose, nothing owed. Not a gap, and not a tick either.
+  na: { bg: 'var(--color-neutral-100)', fg: 'var(--color-neutral-600)', border: 'var(--color-neutral-300)' },
 };
+
+/** Done, or not required — nothing outstanding either way. */
+export function isSettled(key: string | undefined | null): boolean {
+  const tone = toneOf(key);
+  return tone === 'done' || tone === 'na';
+}
 
 // ---------------------------------------------------------------------------
 // Column status subsets
@@ -135,7 +149,8 @@ export function rollUp(subActivityStatuses: readonly string[]): string {
   if (subActivityStatuses.length === 0) return BLANK;
   const tones = subActivityStatuses.map(toneOf);
 
-  for (const tone of ['blank', 'none', 'part'] as const) {
+  // Not-required sits below done: some loaded and the rest not needed reads as loaded.
+  for (const tone of ['blank', 'none', 'part', 'done'] as const) {
     const index = tones.indexOf(tone);
     if (index >= 0) return tone === 'blank' ? BLANK : (subActivityStatuses[index] as string);
   }
@@ -151,8 +166,10 @@ export function rollUp(subActivityStatuses: readonly string[]): string {
  * `counts: false` (EMAIL, RITM in the seeded set) are excluded from both sides.
  */
 export function readiness(statusesForCountedColumns: readonly string[]): number {
-  const total = statusesForCountedColumns.length;
-  if (total === 0) return 0;
+  if (statusesForCountedColumns.length === 0) return 0;
+  // Not-required cells are out of both sides; a row where nothing applies has nothing left to do.
+  const total = statusesForCountedColumns.filter((status) => toneOf(status) !== 'na').length;
+  if (total === 0) return 100;
   const done = statusesForCountedColumns.filter((status) => toneOf(status) === 'done').length;
   return Math.round((done / total) * 100);
 }

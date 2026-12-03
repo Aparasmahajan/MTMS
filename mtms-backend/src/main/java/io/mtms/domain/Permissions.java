@@ -130,9 +130,7 @@ public final class Permissions {
               PermissionKey.PROD_CONFIRM,
               PermissionKey.FNI_DATE,
               PermissionKey.FNI_SIGNOFF,
-              PermissionKey.DEFECT_CREATE,
-              PermissionKey.DEFECT_TRANSITION,
-              PermissionKey.DEFECT_ASSIGN,
+              PermissionKey.TICKET_MANAGE,
               PermissionKey.ADMIN_AUDIT_VIEW)),
       new SeededRole(
           "devops",
@@ -142,30 +140,22 @@ public final class Permissions {
           EnumSet.of(
               PermissionKey.PROJECT_VIEW,
               PermissionKey.DELIVERABLE_UPDATE,
-              PermissionKey.PROD_CONFIRM,
-              PermissionKey.DEFECT_CREATE,
-              PermissionKey.DEFECT_TRANSITION)),
+              PermissionKey.PROD_CONFIRM)),
       new SeededRole(
           "dev",
           "Developer",
           "",
-          "Updates deliverables and logs defects.",
-          EnumSet.of(
-              PermissionKey.PROJECT_VIEW,
-              PermissionKey.DELIVERABLE_UPDATE,
-              PermissionKey.DEFECT_CREATE,
-              PermissionKey.DEFECT_TRANSITION)),
+          "Updates deliverables; raises tickets and moves the ones assigned to them.",
+          EnumSet.of(PermissionKey.PROJECT_VIEW, PermissionKey.DELIVERABLE_UPDATE)),
       new SeededRole(
           "qa",
           "QA",
           "",
-          "As Developer, plus assigning defects.",
+          "As Developer, plus moving and assigning anybody's ticket.",
           EnumSet.of(
               PermissionKey.PROJECT_VIEW,
               PermissionKey.DELIVERABLE_UPDATE,
-              PermissionKey.DEFECT_CREATE,
-              PermissionKey.DEFECT_TRANSITION,
-              PermissionKey.DEFECT_ASSIGN)),
+              PermissionKey.TICKET_MANAGE)),
       new SeededRole(
           "viewer",
           "Viewer",

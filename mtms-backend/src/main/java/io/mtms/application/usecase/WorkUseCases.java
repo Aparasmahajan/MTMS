@@ -186,10 +186,15 @@ public class WorkUseCases {
     }
     requireEditable(existing, settings, today);
 
-    Modules.SubModule subModule = subModuleOf(projectId, existing.subModuleId());
+    // Moving it to another sub-module is checked as if it were logged there.
+    UUID target = entry.subModuleId() == null ? existing.subModuleId() : entry.subModuleId();
+    Modules.SubModule subModule = subModuleOf(projectId, target);
+    if (!target.equals(existing.subModuleId())) {
+      requireMayLog(actor, subModule);
+    }
     LogEntry merged =
         new LogEntry(
-            existing.subModuleId(),
+            target,
             entry.subActivityId(),
             entry.stepEntryId(),
             entry.workDate() == null ? existing.workDate() : entry.workDate(),
@@ -201,6 +206,7 @@ public class WorkUseCases {
 
     work.updateLog(
         existing.edited(
+            subModule.id(),
             merged.subActivityId(),
             merged.stepEntryId(),
             merged.workDate(),
@@ -454,6 +460,12 @@ public class WorkUseCases {
       throw ServiceException.validation(
           "Hours are more than 0 and at most " + settings.maxHoursPerDay().stripTrailingZeros().toPlainString()
               + " in this project.");
+    }
+    // Work on a sub-module that is split into sub-activities is always on one of them: "the
+    // whole thing" says nothing about where the time went.
+    if (entry.subActivityId() == null && !subModules.subActivities(subModule.id()).isEmpty()) {
+      throw ServiceException.validation(
+          "Choose which sub-activity of " + subModule.label() + " this work was on.");
     }
     if (entry.subActivityId() != null
         && subModules.subActivity(subModule.id(), entry.subActivityId()).isEmpty()) {

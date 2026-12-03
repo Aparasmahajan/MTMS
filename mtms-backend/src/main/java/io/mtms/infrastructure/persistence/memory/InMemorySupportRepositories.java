@@ -1,12 +1,10 @@
 package io.mtms.infrastructure.persistence.memory;
 
 import io.mtms.application.port.AuditRepository;
-import io.mtms.application.port.DefectRepository;
 import io.mtms.application.port.DriftRepository;
 import io.mtms.application.port.OutboxRepository;
 import io.mtms.application.port.SessionRepository;
 import io.mtms.domain.model.Audit;
-import io.mtms.domain.model.Defects;
 import io.mtms.domain.model.Drift;
 import io.mtms.domain.model.Tenancy;
 import java.time.Instant;
@@ -30,49 +28,6 @@ import org.springframework.stereotype.Repository;
 public final class InMemorySupportRepositories {
 
   private InMemorySupportRepositories() {}
-
-  @Repository
-  @ConditionalOnProperty(name = "mtms.storage", havingValue = "memory", matchIfMissing = true)
-  public static class Defects implements DefectRepository {
-
-    private final InMemoryDatabase db;
-
-    public Defects(InMemoryDatabase db) {
-      this.db = db;
-    }
-
-    @Override
-    public List<io.mtms.domain.model.Defects.Defect> findAll(UUID projectId) {
-      return db.defects.stream().filter(d -> d.projectId().equals(projectId)).toList();
-    }
-
-    @Override
-    public Optional<io.mtms.domain.model.Defects.Defect> find(UUID projectId, UUID defectId) {
-      return db.defects.stream()
-          .filter(d -> d.id().equals(defectId) && d.projectId().equals(projectId))
-          .findFirst();
-    }
-
-    @Override
-    public void insert(io.mtms.domain.model.Defects.Defect defect) {
-      db.defects.add(defect);
-    }
-
-    @Override
-    public void update(io.mtms.domain.model.Defects.Defect defect) {
-      for (int i = 0; i < db.defects.size(); i++) {
-        if (db.defects.get(i).id().equals(defect.id())) {
-          db.defects.set(i, defect);
-          return;
-        }
-      }
-    }
-
-    @Override
-    public void delete(UUID defectId) {
-      db.defects.removeIf(d -> d.id().equals(defectId));
-    }
-  }
 
   @Repository
   @ConditionalOnProperty(name = "mtms.storage", havingValue = "memory", matchIfMissing = true)

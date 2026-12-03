@@ -286,38 +286,13 @@ export const LibraryEntry = z.object({
 export type LibraryEntry = z.infer<typeof LibraryEntry>;
 
 // ---------------------------------------------------------------------------
-// Defects
+// Defect fields — a defect is a ticket of type "defect" now (see lib/shared/tickets.ts)
 // ---------------------------------------------------------------------------
 
 export const DefectPhase = z.enum(['Staging test', 'Preprod test', 'Prod deployment']);
 export const DefectSeverity = z.enum(['High', 'Med', 'Low']);
-export const DefectStatus = z.enum(['Open', 'Investigating', 'Fixed']);
 export type DefectPhase = z.infer<typeof DefectPhase>;
 export type DefectSeverity = z.infer<typeof DefectSeverity>;
-export type DefectStatus = z.infer<typeof DefectStatus>;
-
-export const DEFECT_STATUS_ORDER: DefectStatus[] = ['Open', 'Investigating', 'Fixed'];
-
-/**
- * A defect references a ticket key and links out. It is not a second ticket store —
- * ticket bodies are never copied in here.
- */
-export const Defect = z.object({
-  id: uuid,
-  project_id: uuid,
-  sub_module_id: uuid,
-  phase: DefectPhase,
-  ticket_key: z.string().max(40).default(''),
-  /** CHILD_REQ_ID — a bare integer identifying the run. Optional. */
-  child_req_id: z.string().max(20).default(''),
-  severity: DefectSeverity,
-  description: z.string().min(1).max(2000),
-  raised_by: z.string(),
-  assignee: z.string().nullable().default(null),
-  status: DefectStatus.default('Open'),
-  created_at: isoDateTime,
-});
-export type Defect = z.infer<typeof Defect>;
 
 // ---------------------------------------------------------------------------
 // Links, runs, artifacts
@@ -510,8 +485,8 @@ export type RefreshToken = z.infer<typeof RefreshToken>;
 export const DomainEventName = z.enum([
   'cell.changed',
   'subModule.closed',
-  'defect.raised',
-  'defect.transitioned',
+  'ticket.opened',
+  'ticket.moved',
   'deployment.confirmed',
   'user.invited',
 ]);

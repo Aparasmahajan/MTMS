@@ -45,6 +45,8 @@ public final class Notifications {
     DUE("assignment.due"),
     /** Something you are assigned to has passed its due date and is not done. Sent once. */
     OVERDUE("assignment.overdue"),
+    /** A ticket you raised or are assigned was moved, assigned, or a delay was raised on your work. */
+    TICKET("ticket"),
     /**
      * Something about an account, addressed to the person who did it.
      *

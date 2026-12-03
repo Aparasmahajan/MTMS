@@ -8,6 +8,7 @@ import { Blueprint, PageTitle } from '@/components/primitives';
 import { AssignmentsGrid } from '@/components/config/AssignmentsGrid';
 import { WorkSettingsPanel } from '@/components/work/WorkSettingsPanel';
 import { ProcessStagesPanel } from '@/components/config/ProcessStagesPanel';
+import { TicketStagesPanel } from '@/components/config/TicketStagesPanel';
 import { StepsPanel } from '@/components/config/StepsPanel';
 import { WordingPanel } from '@/components/config/WordingPanel';
 import { send } from '@/lib/client/api';
@@ -949,6 +950,10 @@ export default function ConfigurePage() {
 
         <div style={{ gridColumn: '1 / -1' }}>
           <ProcessStagesPanel />
+        </div>
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          <TicketStagesPanel />
         </div>
 
         <div style={{ gridColumn: '1 / -1' }}>

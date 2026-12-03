@@ -1,4 +1,4 @@
-import { BLANK, nextStatus, readiness, rollUp, stageIndex, toneOf } from '@/lib/shared/vocabulary';
+import { BLANK, isSettled, nextStatus, readiness, rollUp, stageIndex } from '@/lib/shared/vocabulary';
 import { columnDisplayLabel } from '@/lib/shared/views';
 import type { CellView, ColumnView, SubModuleView, Snapshot } from '@/lib/shared/views';
 
@@ -109,7 +109,7 @@ export function withDerived(
     readiness: percent,
     stage_index: stageIndex(percent, stageCount),
     missing: counted
-      .filter((column) => toneOf(statusFor(column.key)) !== 'done')
+      .filter((column) => !isSettled(statusFor(column.key)))
       .map(columnDisplayLabel),
     blank_count: active.filter((column) => statusFor(column.key) === BLANK).length,
   };

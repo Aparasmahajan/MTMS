@@ -10,6 +10,7 @@ import { useTracker } from './TrackerProvider';
 import { InboxMenu } from './InboxMenu';
 import { ErrorBanner, Notice } from './primitives';
 import { urgencyOf } from '@/lib/shared/schedule';
+import { isOverdue, todayIso } from '@/lib/shared/tickets';
 
 /**
  * A single sticky header that wraps to a second line when the tabs do not fit.
@@ -28,11 +29,16 @@ function tabsFor(
   const overdue = (snapshot.my_work ?? []).filter(
     (item) => urgencyOf(item) === 'overdue',
   ).length;
+  // Overdue tickets that are the reader's own — assigned to them — for the same reason.
+  const today = todayIso();
+  const ticketBadge = (snapshot.tickets ?? []).filter(
+    (ticket) => ticket.assignee_id === snapshot.me.user_id && isOverdue(ticket, today),
+  ).length;
   return [
     { label: 'Dashboard', href: '/', match: '/' },
     { label: 'My work', href: '/my-work', match: '/my-work', badge: overdue },
     { label: 'Schedule', href: '/schedule', match: '/schedule' },
-    { label: 'Defects', href: '/defects', match: '/defects' },
+    { label: 'Tickets', href: '/tickets', match: '/tickets', badge: ticketBadge },
     { label: 'Matrix', href: '/matrix', match: '/matrix' },
     { label: 'Pipeline', href: '/pipeline', match: '/pipeline' },
     {

@@ -5,7 +5,7 @@ import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, SectionHeading, StatusMarker } from '@/components/primitives';
 import { send } from '@/lib/client/api';
 import { optimisticAdvance } from '@/lib/client/optimistic';
-import { statusEntry } from '@/lib/shared/vocabulary';
+import { NOT_REQUIRED, statusEntry } from '@/lib/shared/vocabulary';
 import {
   cellPresentation,
   formatStamp,
@@ -238,7 +238,9 @@ function StatusSelect({
   title: string;
   onChange: (status: string) => void;
 }) {
-  const options = column.allowed.includes(cell.status) ? column.allowed : [cell.status, ...column.allowed];
+  // Every column also takes "Not required", for a deliverable that does not apply here.
+  const choices = column.allowed.includes(NOT_REQUIRED) ? column.allowed : [...column.allowed, NOT_REQUIRED];
+  const options = choices.includes(cell.status) ? choices : [cell.status, ...choices];
   return (
     <select
       className="input"
@@ -250,7 +252,7 @@ function StatusSelect({
       onChange={(event) => onChange(event.target.value)}
     >
       {options.map((status) => (
-        <option key={status || 'blank'} value={status} disabled={!column.allowed.includes(status)}>
+        <option key={status || 'blank'} value={status} disabled={!choices.includes(status)}>
           {statusEntry(status).label}
         </option>
       ))}

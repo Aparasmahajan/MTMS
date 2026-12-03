@@ -2,18 +2,20 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { notFound, useParams } from 'next/navigation';
+import { notFound, useParams, useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, SectionHeading } from '@/components/primitives';
+import { SearchSelect } from '@/components/SearchSelect';
 import { DeliverablesEditor } from '@/components/DeliverablesEditor';
 import { ProcessPanel } from '@/components/process/ProcessPanel';
-import { DiscussionPanel } from '@/components/DiscussionPanel';
+import { TicketsPanel } from '@/components/tickets/TicketsPanel';
 import { TeamPanel } from '@/components/TeamPanel';
 import { LogWorkForm } from '@/components/work/LogWorkForm';
 import { Timeline } from '@/components/work/Timeline';
 import { loggableSubModules } from '@/components/work/loggable';
 import { StepChecklist } from '@/components/StepChecklist';
 import { send } from '@/lib/client/api';
+import { pipelinePosition } from '@/lib/shared/process';
 import { assigneeLine } from '@/lib/shared/schedule';
 import { toneOf, TONE_STYLE } from '@/lib/shared/vocabulary';
 import { formatStamp, type SubModuleView, type Snapshot } from '@/lib/shared/views';
@@ -54,7 +56,8 @@ function blockersFor(subModule: SubModuleView): string[] {
 
 export function SubModuleScreen() {
   const { id } = useParams<{ id: string }>();
-  const { snapshot, apply, can, reasonFor, setNotice, words } = useTracker();
+  const { snapshot, apply, can, reasonFor, setNotice, words, subModuleHref } = useTracker();
+  const router = useRouter();
   const subModule = snapshot.sub_modules.find((candidate) => candidate.id === id);
 
   const [linkType, setLinkType] = useState(snapshot.config.link_types[0] ?? 'RITM');
@@ -68,7 +71,15 @@ export function SubModuleScreen() {
   if (!subModule) notFound();
 
   const { stages, link_types: linkTypes, module_names: moduleNames } = snapshot.config;
-  const stage = stages[subModule.stage_index];
+  // Where it stands: the process stage it has reached when the project has process stages (the
+  // same placement as the Pipeline), otherwise the readiness bucket.
+  const processSteps = subModule.process ?? [];
+  const position = processSteps.length ? pipelinePosition(processSteps) : null;
+  const stageLabel = position
+    ? position.step
+      ? `at ${position.step.name}`
+      : 'every process stage finished'
+    : stages[subModule.stage_index]?.label;
   const blockers = blockersFor(subModule);
   const canSignOff = can('fni.signoff');
   const canSetDate = can('fni.date');
@@ -113,7 +124,17 @@ export function SubModuleScreen() {
 
   return (
     <div className="page page-narrow">
-      <div style={{ fontSize: 13, color: 'var(--color-neutral-600)', marginBottom: 'var(--space-2)' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 'var(--space-3)',
+          flexWrap: 'wrap',
+          marginBottom: 'var(--space-2)',
+        }}
+      >
+      <div style={{ fontSize: 13, color: 'var(--color-neutral-600)' }}>
         <Link href="/matrix" style={{ color: 'inherit' }}>
           {snapshot.project.key}
         </Link>{' '}
@@ -156,6 +177,22 @@ export function SubModuleScreen() {
             </option>
           ))}
         </select>
+      </div>
+      {/* Jump to any other sub-module without going back through the matrix. */}
+      <SearchSelect
+        ariaLabel={`Find a ${words.subModule.lower}`}
+        placeholder={`Find a ${words.subModule.lower}…`}
+        style={{ width: 320, maxWidth: '100%' }}
+        value=""
+        options={snapshot.sub_modules.map((row) => ({
+          value: row.id,
+          label: row.name,
+          hint: `${row.module_name}${row.closed ? ' · closed' : ''}`,
+        }))}
+        onChange={(next) => {
+          if (next !== subModule.id) router.push(subModuleHref(next));
+        }}
+      />
       </div>
 
       <div
@@ -237,7 +274,7 @@ export function SubModuleScreen() {
             <span className="tag tag-accent">{subModule.module_name}</span>
             <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
               {subModule.readiness}% of counted deliverables in prod
-              {stage ? ` · ${stage.label}` : ''}
+              {stageLabel ? ` · ${stageLabel}` : ''}
             </span>
             <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
               target {subModule.fni_target_date ?? 'not set'}
@@ -456,10 +493,11 @@ export function SubModuleScreen() {
         </div>
 
         <div>
-          <DiscussionPanel
+          <TicketsPanel
             scopeType="sub_module"
             scopeId={subModule.id}
-            threads={subModule.threads}
+            threads={snapshot.tickets.filter((ticket) => ticket.sub_module_id === subModule.id)}
+            boardHref={`/tickets?sub_module=${subModule.id}`}
           />
 
           {logOptions.length > 0 ? (
@@ -752,50 +790,6 @@ export function SubModuleScreen() {
             {subModule.sub_activities.length
               ? 'Each deliverable is a roll-up: it only counts as done when every sub-activity is done. Open a row under Deliverables to change each sub-activity, and use “team & dates” to assign people and due dates per sub-activity.'
               : 'This module has no sub-activities — its deliverable row is tracked directly. Adding the first one turns that row into a roll-up and carries the deliverables it already holds onto that sub-activity.'}
-          </div>
-
-          <SectionHeading>Defects on this {words.subModule.lower}</SectionHeading>
-          <div className="bordered">
-            {snapshot.defects
-              .filter((defect) => defect.sub_module_id === subModule.id)
-              .map((defect) => (
-                <div
-                  key={defect.id}
-                  style={{
-                    padding: 'var(--space-3) var(--space-4)',
-                    borderBottom: '1px solid var(--color-divider)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-3)' }}>
-                    <span className="tag tag-neutral" style={{ flex: 'none' }}>
-                      {defect.severity}
-                    </span>
-                    <span style={{ flex: 1, fontSize: 13, lineHeight: 1.35, textWrap: 'pretty' }}>
-                      {defect.description}
-                    </span>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-heading)',
-                        fontSize: 12,
-                        letterSpacing: '.08em',
-                        textTransform: 'uppercase',
-                        flex: 'none',
-                      }}
-                    >
-                      {defect.status}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: 'var(--space-1)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
-                    {defect.phase} · run {defect.child_req_id || '—'} · {defect.raised_by},{' '}
-                    {formatStamp(defect.created_at)}
-                  </div>
-                </div>
-              ))}
-            {snapshot.defects.filter((defect) => defect.sub_module_id === subModule.id).length === 0 ? (
-              <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 13, color: 'var(--color-neutral-600)' }}>
-                None raised.
-              </div>
-            ) : null}
           </div>
 
           <SectionHeading>Links</SectionHeading>

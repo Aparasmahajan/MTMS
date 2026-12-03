@@ -41,7 +41,7 @@ const HIERARCHY = [
   {
     level: 'Project',
     who: 'Custom roles',
-    can: 'Any mix of permissions: who may create sub-modules, update deliverables, sign off FNI, log defects.',
+    can: 'Any mix of permissions: who may create sub-modules, update deliverables, sign off FNI, move or assign tickets.',
   },
 ];
 
@@ -175,14 +175,14 @@ export default function AccessPage() {
    *
    * The confirm spells out the difference from the button in the table above, because both read
    * "remove" and they are not degrees of the same act. It also says what does *not* happen — the
-   * account is deactivated, not deleted, so their name stays on the comments, ticks and defects
+   * account is deactivated, not deleted, so their name stays on the comments, ticks and tickets
    * that carry it. A "delete" that left rows pointing at nothing would be the other option and is
    * not one this application takes anywhere.
    */
   async function removeFromOrg(userId: string, who: string) {
     if (
       !window.confirm(
-        `Remove ${who} from ${org.name}?\n\nThis is not the same as removing them from a project. Every membership they hold goes, across every project, and they can no longer sign in.\n\nTheir name stays on the comments, ticks and defects they made — the account is deactivated, not deleted, and you can restore it here.`,
+        `Remove ${who} from ${org.name}?\n\nThis is not the same as removing them from a project. Every membership they hold goes, across every project, and they can no longer sign in.\n\nTheir name stays on the comments, ticks and tickets they made — the account is deactivated, not deleted, and you can restore it here.`,
       )
     ) {
       return;

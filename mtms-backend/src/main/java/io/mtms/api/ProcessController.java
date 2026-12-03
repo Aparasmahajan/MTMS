@@ -36,7 +36,10 @@ public class ProcessController {
 
   @PostMapping("/api/v1/process/stages")
   public ApiResponse.Success<Snapshot> addStage(@RequestBody JsonNode body, Actor actor) {
-    process.addStage(actor, text(body, "name"), text(body, "description"), uuid(body, "role_id"));
+    process.addStage(
+        actor, text(body, "name"), text(body, "description"), uuid(body, "role_id"),
+        columnKeys(body, "column_keys"),
+        columnKeys(body, "optional_column_keys"));
     return ApiResponse.ok(snapshots.of(actor));
   }
 
@@ -52,7 +55,9 @@ public class ProcessController {
         text(body, "description"),
         uuid(body, "role_id"),
         body.has("role_id"),
-        archived);
+        archived,
+        columnKeys(body, "column_keys"),
+        columnKeys(body, "optional_column_keys"));
     return ApiResponse.ok(snapshots.of(actor));
   }
 
@@ -86,6 +91,23 @@ public class ProcessController {
             body.has("done_date"),
             text(body, "note")));
     return ApiResponse.ok(snapshots.of(actor));
+  }
+
+  /** Absent → null (keep); an array → the keys, empty meaning marked by hand. */
+  private static List<String> columnKeys(JsonNode body, String field) {
+    JsonNode node = body.get(field);
+    if (node == null) {
+      return null;
+    }
+    if (node.isNull()) {
+      return List.of();
+    }
+    if (!node.isArray()) {
+      throw ServiceException.badRequest(field + " must be a list of deliverable column keys.");
+    }
+    List<String> keys = new ArrayList<>();
+    node.forEach(key -> keys.add(key.asText()));
+    return keys;
   }
 
   private static String text(JsonNode body, String field) {

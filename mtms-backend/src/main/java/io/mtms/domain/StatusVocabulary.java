@@ -28,8 +28,17 @@ public final class StatusVocabulary {
     DONE,
     PART,
     NONE,
-    BLANK
+    BLANK,
+    /**
+     * Not required here: this deliverable does not apply to this sub-module (or sub-activity).
+     * Never outstanding, never counted — readiness leaves it out of both sides — and a process
+     * stage following it treats it as satisfied.
+     */
+    NA
   }
+
+  /** The status any column accepts, whatever its own list: "this one does not apply here". */
+  public static final String NOT_REQUIRED = "notrequired";
 
   public record StatusEntry(String label, Tone tone, String mark) {}
 
@@ -57,7 +66,8 @@ public final class StatusVocabulary {
       Map.entry("pending", new StatusEntry("Pending", Tone.PART, "◐")),
       Map.entry("completed", new StatusEntry("Completed", Tone.DONE, "●")),
       Map.entry("notraised", new StatusEntry("Not raised", Tone.NONE, "○")),
-      Map.entry("raised", new StatusEntry("Raised", Tone.DONE, "●")));
+      Map.entry("raised", new StatusEntry("Raised", Tone.DONE, "●")),
+      Map.entry(NOT_REQUIRED, new StatusEntry("Not required", Tone.NA, "–")));
 
   private static final StatusEntry BLANK_ENTRY = VOCABULARY.get("blank");
 
@@ -100,7 +110,9 @@ public final class StatusVocabulary {
       return BLANK;
     }
 
-    for (Tone governing : List.of(Tone.BLANK, Tone.NONE, Tone.PART)) {
+    // Not-required sits below done: a row where some sub-activities are loaded and the rest do
+    // not need it is loaded; only a row where none need it is not required.
+    for (Tone governing : List.of(Tone.BLANK, Tone.NONE, Tone.PART, Tone.DONE)) {
       for (String status : subActivityStatuses) {
         if (toneOf(status) == governing) {
           return governing == Tone.BLANK ? BLANK : status;
@@ -121,8 +133,20 @@ public final class StatusVocabulary {
     if (statusesForCountedColumns == null || statusesForCountedColumns.isEmpty()) {
       return 0;
     }
+    // Not-required cells are out of both sides: a deliverable that does not apply is neither
+    // done nor missing. A row where nothing applies has nothing left to do.
+    long required = statusesForCountedColumns.stream().filter(s -> toneOf(s) != Tone.NA).count();
+    if (required == 0) {
+      return 100;
+    }
     long done = statusesForCountedColumns.stream().filter(s -> toneOf(s) == Tone.DONE).count();
-    return (int) Math.round((done * 100.0) / statusesForCountedColumns.size());
+    return (int) Math.round((done * 100.0) / required);
+  }
+
+  /** Done, or not required — nothing outstanding either way. */
+  public static boolean isSettled(String key) {
+    Tone tone = toneOf(key);
+    return tone == Tone.DONE || tone == Tone.NA;
   }
 
   /**

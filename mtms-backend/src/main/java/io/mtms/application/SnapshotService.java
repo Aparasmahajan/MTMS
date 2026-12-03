@@ -110,7 +110,7 @@ public class SnapshotService {
 
     return new Snapshot(
         snapshot.me(), snapshot.org(), snapshot.project(), snapshot.projects(), snapshot.config(),
-        snapshot.subModules(), snapshot.audit(), snapshot.defects(), snapshot.library(),
+        snapshot.subModules(), snapshot.audit(), snapshot.tickets(), snapshot.library(),
         snapshot.roles(), snapshot.users(), snapshot.members(), snapshot.invitations(),
         snapshot.stepLibrary(),
         views,
@@ -119,6 +119,7 @@ public class SnapshotService {
         snapshot.timing(),
         snapshot.stepTiming(),
         snapshot.myWork(),
-        snapshot.work());
+        snapshot.work(),
+        snapshot.ticketTiming());
   }
 }

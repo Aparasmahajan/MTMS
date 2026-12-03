@@ -26,7 +26,9 @@ public class JdbcProcessRepository implements ProcessRepository {
               Sql.uuid(rs, "role_id"),
               rs.getInt("order_index"),
               Sql.instant(rs, "archived_at"),
-              Sql.instant(rs, "created_at"));
+              Sql.instant(rs, "created_at"),
+              keys(rs.getString("column_keys")),
+              keys(rs.getString("optional_column_keys")));
 
   private static final RowMapper<Process.Progress> PROGRESS =
       (rs, n) ->
@@ -77,8 +79,9 @@ public class JdbcProcessRepository implements ProcessRepository {
     jdbc.update(
         """
         INSERT INTO process_stages (id, project_id, name, description, role_id, order_index,
-                                    archived_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                                    archived_at, created_at, column_keys,
+                                    optional_column_keys)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         stage.id(),
         stage.projectId(),
@@ -87,7 +90,9 @@ public class JdbcProcessRepository implements ProcessRepository {
         stage.roleId(),
         stage.orderIndex(),
         Sql.timestamp(stage.archivedAt()),
-        Sql.timestamp(stage.createdAt()));
+        Sql.timestamp(stage.createdAt()),
+        String.join(",", stage.columnKeys()),
+        String.join(",", stage.optionalKeys()));
   }
 
   @Override
@@ -95,7 +100,8 @@ public class JdbcProcessRepository implements ProcessRepository {
     jdbc.update(
         """
         UPDATE process_stages
-           SET name = ?, description = ?, role_id = ?, order_index = ?, archived_at = ?
+           SET name = ?, description = ?, role_id = ?, order_index = ?, archived_at = ?,
+               column_keys = ?, optional_column_keys = ?
          WHERE id = ? AND project_id = ?
         """,
         stage.name(),
@@ -103,6 +109,8 @@ public class JdbcProcessRepository implements ProcessRepository {
         stage.roleId(),
         stage.orderIndex(),
         Sql.timestamp(stage.archivedAt()),
+        String.join(",", stage.columnKeys()),
+        String.join(",", stage.optionalKeys()),
         stage.id(),
         stage.projectId());
   }
@@ -141,5 +149,12 @@ public class JdbcProcessRepository implements ProcessRepository {
         progress.note() == null ? "" : progress.note(),
         progress.updatedBy(),
         Sql.timestamp(progress.updatedAt()));
+  }
+
+  private static List<String> keys(String stored) {
+    if (stored == null || stored.isBlank()) {
+      return List.of();
+    }
+    return java.util.Arrays.stream(stored.split(",")).map(String::trim).filter(key -> !key.isEmpty()).toList();
   }
 }
