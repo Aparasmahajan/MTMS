@@ -140,6 +140,16 @@ async function main() {
   await admin.ok('add column', '/api/v1/config/columns', 'POST', {
     key: COL, label: `CIQ${RUN.slice(-3)}`, full: 'CIQ received', allowed: ['notcreated', 'created'], counts: true,
   });
+  {
+    const long = await admin.raw('/api/v1/config/columns', 'POST', {
+      key: 'x'.repeat(41), label: 'LONG', full: 'Too long a key', allowed: ['notloaded', 'loaded'], counts: true,
+    });
+    check('columns · a key over 40 characters is refused with a reason, not a crash', long.status === 422, `got ${long.status}`);
+    const longGroup = await admin.raw('/api/v1/config/columns/grouped', 'POST', {
+      group_key: 'y'.repeat(25), group_label: 'LONG', full: 'Too long', allowed: ['notloaded', 'loaded'],
+    });
+    check('columns · a per-environment key over 24 characters is refused', longGroup.status === 422, `got ${longGroup.status}`);
+  }
   s = await admin.snap();
   if (!s.config.columns.some((c) => c.key === FNI)) {
     await admin.ok('add FNI column', '/api/v1/config/columns', 'POST', {

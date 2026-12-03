@@ -219,7 +219,7 @@ export function ProcessStagesPanel() {
                 disabled={!canConfig}
                 title={
                   canConfig
-                    ? 'Hide it from every sub-module. What was recorded is kept, and it can be restored.'
+                    ? `Hide it from every ${words.subModule.lower}. What was recorded is kept, and it can be restored.`
                     : reasonFor('project.config')
                 }
                 onClick={() => {

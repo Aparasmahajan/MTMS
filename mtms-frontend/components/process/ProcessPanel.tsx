@@ -29,7 +29,7 @@ const MARK: Record<ProcessStatus, string> = {
  * work; status by the stage's team, or by anybody working on the sub-module.
  */
 export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
-  const { snapshot, apply, can, reasonFor } = useTracker();
+  const { snapshot, apply, can, reasonFor, words } = useTracker();
   const steps = subModule.process ?? [];
   /** "VALID.Y·LAB, VALID.Y·PROD" — what a tracked stage follows. */
   function followed(step: ProcessStepView): string {
@@ -61,7 +61,7 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
         <Blueprint padded={false}>
           <EmptyRow>
             {can('project.config')
-              ? 'This project has no process stages yet. Add them on Configure → Process stages; every sub-module then gets them.'
+              ? `This project has no process stages yet. Add them on Configure → Workflow; every ${words.subModule.lower} then gets them.`
               : 'This project has no process stages. A project admin sets them up.'}
           </EmptyRow>
         </Blueprint>
@@ -80,10 +80,10 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
           const due = processDueLine(step);
           const lateNow = step.days_late > 0;
           const markReason = subModule.closed
-            ? 'This sub-module is signed off. Reopen it first.'
+            ? `This ${words.subModule.lower} is signed off. Reopen it first.`
             : step.role_name
               ? `Marked by ${step.role_name}.`
-              : 'Only people working on this sub-module can mark it.';
+              : `Only people working on this ${words.subModule.lower} can mark it.`;
           return (
             <div key={step.stage_id} style={{ borderBottom: '1px solid var(--color-divider)' }}>
               <div

@@ -239,7 +239,7 @@ function TicketsBoard() {
         <Blueprint>
           <div style={{ fontSize: 13, color: 'var(--color-neutral-600)' }}>
             This project has no ticket stages yet.{' '}
-            {can('project.config') ? <Link href="/configure">Add them on Configure.</Link> : null}
+            {can('project.config') ? <Link href="/configure?tab=workflow">Add them on Configure → Workflow.</Link> : null}
           </div>
         </Blueprint>
       ) : (

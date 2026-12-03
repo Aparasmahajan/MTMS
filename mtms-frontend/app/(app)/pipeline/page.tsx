@@ -94,7 +94,7 @@ export default function PipelinePage() {
     return (
       <div className="page-full">
         <PageTitle title="Pipeline" lede="No process stages are configured for this project yet." />
-        <Link href="/configure" className="btn btn-secondary">
+        <Link href="/configure?tab=workflow" className="btn btn-secondary">
           Configure process stages
         </Link>
       </div>

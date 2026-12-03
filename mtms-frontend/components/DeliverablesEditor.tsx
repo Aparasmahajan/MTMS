@@ -23,7 +23,7 @@ import {
  * are the ones that are stored and can be changed — the roll-up follows them.
  */
 export function DeliverablesEditor({ subModule }: { subModule: SubModuleView }) {
-  const { snapshot, apply, can, reasonFor, setNotice } = useTracker();
+  const { snapshot, apply, can, reasonFor, setNotice, words } = useTracker();
   const canUpdate = can('deliverable.update') && !subModule.closed;
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const columns = snapshot.config.columns.filter((column) => column.active);
@@ -31,7 +31,7 @@ export function DeliverablesEditor({ subModule }: { subModule: SubModuleView }) 
   const allOpen = hasSubs && columns.every((column) => openKeys.has(column.key));
 
   const blockedReason = subModule.closed
-    ? 'This sub-module is signed off. Reopen it before changing deliverables.'
+    ? `This ${words.subModule.lower} is signed off. Reopen it before changing deliverables.`
     : reasonFor('deliverable.update');
 
   function set(column: ColumnView, subActivityId: string | null, status: string | null) {
@@ -128,7 +128,7 @@ export function DeliverablesEditor({ subModule }: { subModule: SubModuleView }) 
                       }}
                     >
                       {cell.rolled_up
-                        ? `rolled up from ${cell.sub_activity_count} sub-activities`
+                        ? `rolled up from ${cell.sub_activity_count} ${cell.sub_activity_count === 1 ? words.subActivity.lower : words.subActivity.lowerMany}`
                         : view.stamp}
                       {column.counts ? '' : ' · does not count toward prod'}
                       {column.environment ? ` · ${column.environment}` : ''}

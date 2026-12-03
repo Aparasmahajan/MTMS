@@ -27,7 +27,7 @@ const SCOPES: { key: AuditScope | 'all'; label: string }[] = [
 ];
 
 export default function AuditPage() {
-  const { snapshot, can, reasonFor, subModuleHref } = useTracker();
+  const { snapshot, can, reasonFor, subModuleHref, words } = useTracker();
   const [scope, setScope] = useState<AuditScope | 'all'>('all');
   const [query, setQuery] = useState('');
   const [who, setWho] = useState('all');
@@ -122,7 +122,7 @@ export default function AuditPage() {
           <thead>
             <tr>
               <th style={{ width: 90 }}>What</th>
-              <th style={{ width: 220 }}>Sub-module</th>
+              <th style={{ width: 220 }}>{words.subModule.one}</th>
               <th>Change</th>
               <th style={{ width: 170 }}>Who, when</th>
             </tr>

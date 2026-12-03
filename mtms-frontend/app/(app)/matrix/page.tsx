@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Chip, NotConfigured, StatusMarker } from '@/components/primitives';
+import { CellStatusMenu } from '@/components/CellStatusMenu';
 import { matchesQuery } from '@/lib/shared/search';
 import { send } from '@/lib/client/api';
 import { optimisticAdvance } from '@/lib/client/optimistic';
 import { assigneeLine } from '@/lib/shared/schedule';
-import { STATUS_VOCABULARY, TONE_STYLE } from '@/lib/shared/vocabulary';
-import { groupColumns } from '@/lib/shared/views';
+import { STATUS_VOCABULARY, statusEntry, TONE_STYLE } from '@/lib/shared/vocabulary';
+import { columnDisplayLabel, groupColumns } from '@/lib/shared/views';
 import type { CellView, ColumnView, SubModuleView, Snapshot } from '@/lib/shared/views';
 
 /**
@@ -124,6 +125,79 @@ function MatrixScreen() {
     });
   }
 
+  /** The right-click status menu: which cell, and where to draw it. */
+  const [picker, setPicker] = useState<{
+    subModule: SubModuleView;
+    column: ColumnView;
+    cell: CellView;
+    /** Null for the sub-module's own row; every sub-activity's id for a rolled-up cell. */
+    subActivityIds: (string | null)[];
+    heading: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  function openPicker(
+    event: { preventDefault: () => void; clientX: number; clientY: number },
+    subModule: SubModuleView,
+    column: ColumnView,
+    cell: CellView,
+    subActivity: { id: string; name: string } | null,
+  ) {
+    event.preventDefault();
+    if (!editable) {
+      setNotice(reasonFor('deliverable.update'));
+      return;
+    }
+    if (subModule.closed) {
+      setNotice('This module is closed. Reopen it from the module screen before changing a cell.');
+      return;
+    }
+    const rolled = cell.rolled_up && !subActivity;
+    const where = `${subModule.module_name} · ${subModule.name}${subActivity ? ` · ${subActivity.name}` : ''}`;
+    setPicker({
+      subModule,
+      column,
+      cell,
+      subActivityIds: rolled ? subModule.sub_activities.map((sub) => sub.id) : [subActivity?.id ?? null],
+      heading: `${where} · ${columnDisplayLabel(column)}${rolled ? ` — every ${words.subActivity.lower}` : ''}`,
+      x: event.clientX,
+      y: event.clientY,
+    });
+  }
+
+  /** Sets one status on every target cell — one cell, or each sub-activity under a roll-up. */
+  function pick(status: string) {
+    if (!picker) return;
+    const { subModule, column, subActivityIds } = picker;
+    setPicker(null);
+    void apply(
+      (current) =>
+        subActivityIds.reduce(
+          (snapshot, subActivityId) =>
+            optimisticAdvance(snapshot, subModule.id, subActivityId, column.key, current.me.display_name, status),
+          current,
+        ),
+      async () => {
+        let latest: Awaited<ReturnType<typeof send<Snapshot>>> | undefined;
+        for (const subActivityId of subActivityIds) {
+          latest = await send<Snapshot>('/api/v1/cells', 'PATCH', {
+            sub_module_id: subModule.id,
+            sub_activity_id: subActivityId,
+            column_key: column.key,
+            status,
+          });
+        }
+        return latest as NonNullable<typeof latest>;
+      },
+    );
+    if (subActivityIds.length > 1) {
+      setNotice(
+        `${columnDisplayLabel(column)} set to ${statusEntry(status).label} on all ${subActivityIds.length} ${words.subActivity.lowerMany} of ${subModule.name}.`,
+      );
+    }
+  }
+
   function advance(subModule: SubModuleView, cell: CellView, subActivityId: string | null) {
     if (!editable) {
       setNotice(reasonFor('deliverable.update'));
@@ -191,11 +265,11 @@ function MatrixScreen() {
         }}
       >
         <div>
-          <h1>Sub-module matrix</h1>
+          <h1>{words.subModule.one} matrix</h1>
           <div className="lede">
-            One row per sub-module — a module plus an activity. Open one to reach its
-            sub-activities; a sub-module cell is a roll-up of them. Every change is stamped with who and
-            when.
+            One row per {words.subModule.lower} — a {words.module.lower} plus a piece of work on it. Open one
+            to reach its {words.subActivity.lowerMany}; its cell is a roll-up of them. Every change is
+            stamped with who and when.
           </div>
         </div>
 
@@ -288,7 +362,24 @@ function MatrixScreen() {
             </span>
           );
         })}
+        {editable ? (
+          <span style={{ color: 'var(--color-neutral-600)' }}>
+            Right-click a cell to pick its status — including Not required.
+          </span>
+        ) : null}
       </div>
+
+      {picker ? (
+        <CellStatusMenu
+          x={picker.x}
+          y={picker.y}
+          column={picker.column}
+          current={picker.cell.status}
+          heading={picker.heading}
+          onPick={pick}
+          onClose={() => setPicker(null)}
+        />
+      ) : null}
 
       <div className="bordered" style={{ overflow: 'auto', maxHeight: '74vh' }}>
         {/*
@@ -338,7 +429,7 @@ function MatrixScreen() {
                   letterSpacing: '.11em',
                 }}
               >
-                Sub-module — module + activity
+                {words.subModule.one} — {words.module.lower} + activity
               </div>
               <div
                 role="columnheader"
@@ -495,7 +586,7 @@ function MatrixScreen() {
                     {group.moduleName}
                   </span>
                   <span style={{ fontSize: 12, color: 'var(--color-neutral-700)' }}>
-                    {group.rows.length} {group.rows.length === 1 ? 'sub-module' : 'sub-modules'} ·{' '}
+                    {group.rows.length} {group.rows.length === 1 ? words.subModule.lower : words.subModule.lowerMany} ·{' '}
                     {fullyInProd} fully in prod
                   </span>
                 </div>
@@ -560,7 +651,7 @@ function MatrixScreen() {
                                   font: 'inherit',
                                 }}
                               >
-                                {isOpen ? '−' : '+'} {subModule.sub_activities.length} sub-activities
+                                {isOpen ? '−' : '+'} {subModule.sub_activities.length} {subModule.sub_activities.length === 1 ? words.subActivity.lower : words.subActivity.lowerMany}
                               </button>
                             ) : null}
                             {subModule.closed ? (
@@ -620,6 +711,7 @@ function MatrixScreen() {
                                 onClick={() =>
                                   cell.rolled_up ? toggle(subModule.id) : advance(subModule, cell, null)
                                 }
+                                onContextMenu={(event) => openPicker(event, subModule, column, cell, null)}
                               />
                             </div>
                           );
@@ -720,6 +812,9 @@ function MatrixScreen() {
                                       column={column}
                                       size={22}
                                       onClick={() => advance(subModule, cell, subActivity.id)}
+                                      onContextMenu={(event) =>
+                                        openPicker(event, subModule, column, cell, subActivity)
+                                      }
                                     />
                                   </div>
                                 );
@@ -743,7 +838,7 @@ function MatrixScreen() {
 
       <div style={{ marginTop: 'var(--space-3)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
         {editable
-          ? 'Click a cell to advance it through that column’s statuses. A module cell with sub-activities is a roll-up — clicking it opens them.'
+          ? `Click a cell to advance it through that column’s statuses; right-click it to pick a status, including Not required. A cell on a row with ${words.subActivity.lowerMany} is a roll-up — clicking it opens them, and right-clicking sets every one of them at once.`
           : reasonFor('deliverable.update') + ' — cells are read-only for you.'}{' '}
         A deliverable loaded per environment carries one tick per environment, each recorded
         independently: prod can be ticked with lab blank, because lab was down when the window

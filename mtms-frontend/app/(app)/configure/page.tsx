@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { TabBar } from '@/components/TabBar';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, PageTitle } from '@/components/primitives';
 import { AssignmentsGrid } from '@/components/config/AssignmentsGrid';
@@ -497,9 +498,53 @@ function Environments({
   );
 }
 
+/**
+ * The stored key for a typed column name: lowercase, underscores, and short enough for its
+ * column — 40 characters, or 24 for a per-environment deliverable, which gets "_preprod" and the
+ * like appended. A long name used to make a key the database refused.
+ */
+function columnKeyFor(typed: string, perEnvironment: boolean): string {
+  const max = perEnvironment ? 24 : 40;
+  return typed
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, max)
+    .replace(/_+$/, '');
+}
+
+const CONFIGURE_TABS = [
+  { key: 'project', label: 'Project' },
+  { key: 'columns', label: 'Columns & environments' },
+  { key: 'workflow', label: 'Workflow' },
+  { key: 'checklists', label: 'Checklists' },
+  { key: 'team', label: 'Team & assignments' },
+  { key: 'wording', label: 'Wording' },
+] as const;
+
+type ConfigureTab = (typeof CONFIGURE_TABS)[number]['key'];
+
+/** Suspense because the screen reads ?tab= from the URL. */
 export default function ConfigurePage() {
+  return (
+    <Suspense fallback={null}>
+      <ConfigureScreen />
+    </Suspense>
+  );
+}
+
+function ConfigureScreen() {
   const { snapshot, apply, can, reasonFor, words, setNotice } = useTracker();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const requested = searchParams.get('tab');
+  const tab: ConfigureTab = CONFIGURE_TABS.some((entry) => entry.key === requested)
+    ? (requested as ConfigureTab)
+    : 'project';
+  function chooseTab(next: ConfigureTab) {
+    router.replace(next === 'project' ? pathname : `${pathname}?tab=${next}`, { scroll: false });
+  }
   const { config, project, org } = snapshot;
   const [newColumn, setNewColumn] = useState('');
   const [perEnvironment, setPerEnvironment] = useState(false);
@@ -558,520 +603,546 @@ export default function ConfigurePage() {
         lede="What a project admin sets. Another team stands up its own process here without a code change."
       />
 
-      {/*
-        Projects first, because it is the only thing on this screen that is not about the project
-        currently open — and because this is where the header switcher's broken NEW_PROJECT_KEY
-        box went. Shown to everybody rather than hidden from most: somebody looking for it should
-        find out where it lives and why they cannot use it, not conclude the feature was removed.
-      */}
-      <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            gap: 'var(--space-3)',
-            marginBottom: 'var(--space-3)',
-            flexWrap: 'wrap',
-          }}
-        >
-          <h4 className="section-heading" style={{ margin: 0 }}>
-            Projects in {org.name}
-          </h4>
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
-            {snapshot.projects.length}{' '}
-            {snapshot.projects.length === 1 ? 'project you can open' : 'projects you can open'}
-          </span>
-        </div>
+      <TabBar tabs={CONFIGURE_TABS} tab={tab} onChange={chooseTab} label="Configure sections" />
+
+      {tab === 'project' ? (
+        <>
+        {/*
+          Projects first, because it is the only thing on this screen that is not about the project
+          currently open — and because this is where the header switcher's broken NEW_PROJECT_KEY
+          box went. Shown to everybody rather than hidden from most: somebody looking for it should
+          find out where it lives and why they cannot use it, not conclude the feature was removed.
+        */}
+        <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+              gap: 'var(--space-3)',
+              marginBottom: 'var(--space-3)',
+              flexWrap: 'wrap',
+            }}
+          >
+            <h4 className="section-heading" style={{ margin: 0 }}>
+              Projects in {org.name}
+            </h4>
+            <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
+              {snapshot.projects.length}{' '}
+              {snapshot.projects.length === 1 ? 'project you can open' : 'projects you can open'}
+            </span>
+          </div>
+
+          <div
+            style={{
+              fontSize: 12,
+              color: 'var(--color-neutral-700)',
+              marginBottom: 'var(--space-3)',
+              textWrap: 'pretty',
+            }}
+          >
+            A new project arrives empty — no columns, no modules, no process. It belongs to{' '}
+            {org.name} rather than to any project, so creating one needs{' '}
+            <span className="mono">project.create</span> across the whole organisation: an
+            organisation administrator or a super admin. Holding it on one project is not enough,
+            because that says nothing about the organisation.
+          </div>
+
+          {canCreateProjects ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createProject();
+              }}
+              style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}
+            >
+              <input
+                className="input"
+                style={{ width: 200 }}
+                value={newProjectKey}
+                onChange={(event) => setNewProjectKey(event.target.value.toUpperCase())}
+                placeholder="NEW_PROJECT_KEY"
+                aria-label="New project key"
+              />
+              <input
+                className="input"
+                style={{ width: 240 }}
+                value={newProjectName}
+                onChange={(event) => setNewProjectName(event.target.value)}
+                placeholder="Name (defaults to the key)"
+                aria-label="New project name"
+              />
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                disabled={!newProjectKey.trim() || creatingProject}
+              >
+                Create project
+              </button>
+              <span
+                style={{
+                  fontSize: 12,
+                  color: 'var(--color-neutral-600)',
+                  alignSelf: 'center',
+                  textWrap: 'pretty',
+                }}
+              >
+                Uppercase letters, digits and underscores, starting with a letter.
+              </span>
+            </form>
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--color-neutral-600)', textWrap: 'pretty' }}>
+              You do not administer {org.name}, so you cannot create a project here. A super admin
+              can also create one for any organisation from the platform console.
+            </div>
+          )}
+        </Blueprint>
 
         <div
+          className="split"
           style={{
-            fontSize: 12,
-            color: 'var(--color-neutral-700)',
-            marginBottom: 'var(--space-3)',
-            textWrap: 'pretty',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 'var(--space-8)',
+            alignItems: 'start',
           }}
         >
-          A new project arrives empty — no columns, no modules, no process. It belongs to{' '}
-          {org.name} rather than to any project, so creating one needs{' '}
-          <span className="mono">project.create</span> across the whole organisation: an
-          organisation administrator or a super admin. Holding it on one project is not enough,
-          because that says nothing about the organisation.
-        </div>
+          <ConfigSet
+            title={words.module.many}
+            hint="more will come"
+            list="modules"
+            placeholder="e.g. HSS"
+            values={config.module_names.map((name) => ({ key: name, label: name }))}
+          />
+          <ConfigSet
+            title="Link types"
+            hint={`attachable to a ${words.subModule.lower}`}
+            list="link_types"
+            placeholder="e.g. Test report"
+            values={config.link_types.map((type) => ({ key: type, label: type }))}
+          />
 
-        {canCreateProjects ? (
+        </div>
+          <div style={{ marginTop: 'var(--space-8)' }}>
+          {/*
+            This card said "Super admin — later, the screen is not built" long after the console at
+            /platform was. It now points there, and only for the people who can open it.
+          */}
+          {snapshot.me.is_super_admin ? (
+            <div
+              style={{
+                gridColumn: '1 / -1',
+                border: '1px dashed var(--color-neutral-400)',
+                padding: 'var(--space-6)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 'var(--space-6)',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h4 className="section-heading" style={{ margin: '0 0 var(--space-1)' }}>
+                  Super admin
+                </h4>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: 'var(--color-neutral-700)',
+                    maxWidth: '70ch',
+                    textWrap: 'pretty',
+                  }}
+                >
+                  Creating organisations and onboarding their first admin happens one level above this
+                  screen, in the super admin console.
+                </div>
+              </div>
+              <a href="/platform" className="btn btn-secondary" style={{ flex: 'none' }}>
+                Open console
+              </a>
+            </div>
+          ) : null}
+          </div>
+        </>
+      ) : null}
+
+      {tab === 'columns' ? (
+        <>
+        <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+              gap: 'var(--space-3)',
+              marginBottom: 'var(--space-4)',
+              flexWrap: 'wrap',
+            }}
+          >
+            <h4 className="section-heading" style={{ margin: 0 }}>
+              Deliverable columns
+            </h4>
+            <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
+              each column uses its own subset of the shared status vocabulary
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            {deliverableGroups(config.columns).map((group) => (
+              <div
+                key={group.key}
+                style={{ border: '1px solid var(--color-divider)', padding: 'var(--space-3) var(--space-4)' }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: 'var(--space-3)',
+                    marginBottom: 'var(--space-3)',
+                    paddingBottom: 'var(--space-2)',
+                    borderBottom: '1px solid var(--color-divider)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-heading)',
+                        fontSize: 19,
+                        fontWeight: 700,
+                        letterSpacing: '.04em',
+                        textTransform: 'uppercase',
+                        color: 'var(--color-text)',
+                      }}
+                    >
+                      {group.label}
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>{group.subtitle}</span>
+                  </div>
+                  <span style={{ fontSize: 11, color: 'var(--color-neutral-600)', whiteSpace: 'nowrap' }}>
+                    {group.countsSummary}
+                  </span>
+                </div>
+
+                {group.members.map((member, index) => (
+                  <div
+                    key={member.key}
+                    style={{
+                      padding: 'var(--space-2) 0',
+                      borderTop: index === 0 ? 'none' : '1px solid var(--color-divider)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                      <div
+                        style={{
+                          width: 90,
+                          flex: 'none',
+                          fontSize: 13,
+                          paddingTop: 3,
+                          // A hidden column is still listed — it is how you find it to bring
+                          // it back, and its cells are still there behind it.
+                          opacity: member.active ? 1 : 0.5,
+                        }}
+                      >
+                        {group.members.length > 1 ? member.label : columnDisplayLabel(member)}
+                        {member.active ? null : (
+                          <div style={{ fontSize: 11, color: 'var(--color-neutral-600)', textWrap: 'pretty' }}>
+                            hidden
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ flex: '1 1 260px', minWidth: 220 }}>
+                        <StatusSetEditor column={member} />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 2, alignSelf: 'flex-start' }}>
+                        {(['informational', 'counts'] as const).map((mode) => {
+                          const active = mode === 'counts' ? member.counts : !member.counts;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              disabled={!canConfig}
+                              aria-pressed={active}
+                              title={
+                                canConfig
+                                  ? 'Whether this column enters the readiness percentage'
+                                  : reasonFor('project.config')
+                              }
+                              onClick={() =>
+                                void apply(null, () =>
+                                  send<Snapshot>(`/api/v1/config/columns/${member.key}`, 'PATCH', {
+                                    counts: mode === 'counts',
+                                  }),
+                                )
+                              }
+                              style={{
+                                fontSize: 12,
+                                color: active ? 'var(--color-text)' : 'var(--color-neutral-500)',
+                                border: `1px solid ${active ? 'var(--color-neutral-400)' : 'var(--color-neutral-300)'}`,
+                                borderRadius: 0,
+                                background: active ? 'var(--color-accent-100)' : 'transparent',
+                                padding: '1px 8px',
+                                cursor: canConfig ? 'pointer' : 'not-allowed',
+                              }}
+                            >
+                              {mode}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        disabled={!canConfig}
+                        title={canConfig ? undefined : reasonFor('project.config')}
+                        onClick={() => {
+                          // This deletes the column and every cell in it, on every sub-module, and
+                          // nothing can bring them back. It was one click with no question asked.
+                          if (
+                            !window.confirm(
+                              `Remove the ${member.label} column?\n\nEvery status recorded in it, on every ${words.subModule.lower}, is deleted with it. This cannot be undone.`,
+                            )
+                          ) {
+                            return;
+                          }
+                          void apply(null, () =>
+                            send<Snapshot>(`/api/v1/config/columns/${member.key}`, 'DELETE'),
+                          );
+                        }}
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--color-neutral-600)',
+                          border: 0,
+                          background: 'transparent',
+                          cursor: canConfig ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          {/*
+            This form used to POST { name } while the service expected { key, label, full,
+            allowed } — so every "Add column" was a 400 that read as a validation failure on a
+            field the screen does not have. The same class of mismatch as the project switcher and
+            the config-list remove: two halves of one contract, written apart.
+
+            It also now offers the shape the seed data had and no screen could make: one
+            deliverable tracked separately on every environment, as a header with a column under
+            it per environment.
+          */}
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void createProject();
+              const typed = newColumn.trim();
+              if (!typed) return;
+
+              // The key is derived, never typed. It ends up in every cell row and in the drift
+              // table, so letting somebody type "FILE CR " would be a spelling to live with.
+              const key = columnKeyFor(typed, perEnvironment);
+              if (!key) return;
+
+              void runAddColumn(() =>
+                apply(
+                null,
+                () =>
+                  perEnvironment
+                    ? send<Snapshot>('/api/v1/config/columns/grouped', 'POST', {
+                        group_key: key,
+                        group_label: typed.slice(0, 12).toUpperCase(),
+                        full: typed,
+                        allowed: [...STATUS_SETS.load],
+                      })
+                    : send<Snapshot>('/api/v1/config/columns', 'POST', {
+                        key,
+                        label: typed.slice(0, 12).toUpperCase(),
+                        full: typed,
+                        allowed: [...STATUS_SETS.simple],
+                        counts: true,
+                      }),
+                ),
+              ).then((result) => {
+                if (result) setNewColumn('');
+              });
             }}
-            style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}
+            style={{
+              display: 'flex',
+              gap: 'var(--space-2)',
+              marginTop: 'var(--space-4)',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+            }}
           >
             <input
               className="input"
-              style={{ width: 200 }}
-              value={newProjectKey}
-              onChange={(event) => setNewProjectKey(event.target.value.toUpperCase())}
-              placeholder="NEW_PROJECT_KEY"
-              aria-label="New project key"
-            />
-            <input
-              className="input"
               style={{ width: 240 }}
-              value={newProjectName}
-              onChange={(event) => setNewProjectName(event.target.value)}
-              placeholder="Name (defaults to the key)"
-              aria-label="New project name"
+              value={newColumn}
+              onChange={(event) => setNewColumn(event.target.value)}
+              placeholder="New column, e.g. SMOKE TEST"
+              aria-label="New column name"
+              maxLength={perEnvironment ? 150 : 200}
             />
+            <label
+              style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
+              title="Lab, preprod and prod are not a sequence — prod can be loaded while lab never was, because lab was down when the window opened. One status per deliverable cannot say that."
+            >
+              <input
+                type="checkbox"
+                checked={perEnvironment}
+                onChange={(event) => setPerEnvironment(event.target.checked)}
+                disabled={config.environments.length === 0}
+              />
+              track it per environment
+            </label>
             <button
               type="submit"
               className="btn btn-secondary"
-              disabled={!newProjectKey.trim() || creatingProject}
+              disabled={!canConfig || addingColumn}
+              title={canConfig ? undefined : reasonFor('project.config')}
             >
-              Create project
+              {perEnvironment ? 'Add deliverable' : 'Add column'}
             </button>
+            {newColumn.trim() && columnKeyFor(newColumn.trim(), perEnvironment) ? (
+              <span className="mono" style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
+                key: {columnKeyFor(newColumn.trim(), perEnvironment)}
+                {perEnvironment ? '_<environment>' : ''}
+              </span>
+            ) : null}
             <span
               style={{
                 fontSize: 12,
                 color: 'var(--color-neutral-600)',
-                alignSelf: 'center',
+                flexBasis: '100%',
                 textWrap: 'pretty',
               }}
             >
-              Uppercase letters, digits and underscores, starting with a letter.
+              {config.environments.length === 0
+                ? 'This project has no environments configured, so a deliverable cannot be spread across them yet.'
+                : perEnvironment
+                  ? `One header with ${config.environments.length} columns under it — ${config.environments
+                      .map((environment) => environment.short_label)
+                      .join(', ')} — and only prod counts toward readiness. A lab tick records where something has been; it is not part of the definition of done.`
+                  : 'One column, counting toward readiness. Adjust its statuses in the table above once it exists.'}
             </span>
           </form>
-        ) : (
-          <div style={{ fontSize: 12, color: 'var(--color-neutral-600)', textWrap: 'pretty' }}>
-            You do not administer {org.name}, so you cannot create a project here. A super admin
-            can also create one for any organisation from the platform console.
-          </div>
-        )}
-      </Blueprint>
+        </Blueprint>
 
-      <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
         <div
+          className="split"
           style={{
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            gap: 'var(--space-3)',
-            marginBottom: 'var(--space-4)',
-            flexWrap: 'wrap',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 'var(--space-8)',
+            alignItems: 'start',
           }}
         >
-          <h4 className="section-heading" style={{ margin: 0 }}>
-            Deliverable columns
-          </h4>
-          <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
-            each column uses its own subset of the shared status vocabulary
-          </span>
-        </div>
+          <Environments environments={config.environments} columns={config.columns} />
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-          {deliverableGroups(config.columns).map((group) => (
-            <div
-              key={group.key}
-              style={{ border: '1px solid var(--color-divider)', padding: 'var(--space-3) var(--space-4)' }}
-            >
+        </div>
+          <div style={{ marginTop: 'var(--space-8)' }}>
+          <div>
+            <Blueprint>
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'baseline',
                   justifyContent: 'space-between',
                   gap: 'var(--space-3)',
-                  marginBottom: 'var(--space-3)',
-                  paddingBottom: 'var(--space-2)',
-                  borderBottom: '1px solid var(--color-divider)',
+                  marginBottom: 'var(--space-4)',
                   flexWrap: 'wrap',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-heading)',
-                      fontSize: 19,
-                      fontWeight: 700,
-                      letterSpacing: '.04em',
-                      textTransform: 'uppercase',
-                      color: 'var(--color-text)',
-                    }}
-                  >
-                    {group.label}
-                  </span>
-                  <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>{group.subtitle}</span>
-                </div>
-                <span style={{ fontSize: 11, color: 'var(--color-neutral-600)', whiteSpace: 'nowrap' }}>
-                  {group.countsSummary}
+                <h4 className="section-heading" style={{ margin: 0 }}>
+                  Status vocabulary
+                </h4>
+                <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
+                  shared across the project — columns pick from it
                 </span>
               </div>
-
-              {group.members.map((member, index) => (
-                <div
-                  key={member.key}
-                  style={{
-                    padding: 'var(--space-2) 0',
-                    borderTop: index === 0 ? 'none' : '1px solid var(--color-divider)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-                    <div
-                      style={{
-                        width: 90,
-                        flex: 'none',
-                        fontSize: 13,
-                        paddingTop: 3,
-                        // A hidden column is still listed — it is how you find it to bring
-                        // it back, and its cells are still there behind it.
-                        opacity: member.active ? 1 : 0.5,
-                      }}
-                    >
-                      {group.members.length > 1 ? member.label : columnDisplayLabel(member)}
-                      {member.active ? null : (
-                        <div style={{ fontSize: 11, color: 'var(--color-neutral-600)', textWrap: 'pretty' }}>
-                          hidden
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ flex: '1 1 260px', minWidth: 220 }}>
-                      <StatusSetEditor column={member} />
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 2, alignSelf: 'flex-start' }}>
-                      {(['informational', 'counts'] as const).map((mode) => {
-                        const active = mode === 'counts' ? member.counts : !member.counts;
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            disabled={!canConfig}
-                            aria-pressed={active}
-                            title={
-                              canConfig
-                                ? 'Whether this column enters the readiness percentage'
-                                : reasonFor('project.config')
-                            }
-                            onClick={() =>
-                              void apply(null, () =>
-                                send<Snapshot>(`/api/v1/config/columns/${member.key}`, 'PATCH', {
-                                  counts: mode === 'counts',
-                                }),
-                              )
-                            }
-                            style={{
-                              fontSize: 12,
-                              color: active ? 'var(--color-text)' : 'var(--color-neutral-500)',
-                              border: `1px solid ${active ? 'var(--color-neutral-400)' : 'var(--color-neutral-300)'}`,
-                              borderRadius: 0,
-                              background: active ? 'var(--color-accent-100)' : 'transparent',
-                              padding: '1px 8px',
-                              cursor: canConfig ? 'pointer' : 'not-allowed',
-                            }}
-                          >
-                            {mode}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      disabled={!canConfig}
-                      title={canConfig ? undefined : reasonFor('project.config')}
-                      onClick={() => {
-                        // This deletes the column and every cell in it, on every sub-module, and
-                        // nothing can bring them back. It was one click with no question asked.
-                        if (
-                          !window.confirm(
-                            `Remove the ${member.label} column?\n\nEvery status recorded in it, on every ${words.subModule.lower}, is deleted with it. This cannot be undone.`,
-                          )
-                        ) {
-                          return;
-                        }
-                        void apply(null, () =>
-                          send<Snapshot>(`/api/v1/config/columns/${member.key}`, 'DELETE'),
-                        );
-                      }}
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--color-neutral-600)',
-                        border: 0,
-                        background: 'transparent',
-                        cursor: canConfig ? 'pointer' : 'not-allowed',
-                      }}
-                    >
-                      remove
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-
-        {/*
-          This form used to POST { name } while the service expected { key, label, full,
-          allowed } — so every "Add column" was a 400 that read as a validation failure on a
-          field the screen does not have. The same class of mismatch as the project switcher and
-          the config-list remove: two halves of one contract, written apart.
-
-          It also now offers the shape the seed data had and no screen could make: one
-          deliverable tracked separately on every environment, as a header with a column under
-          it per environment.
-        */}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const typed = newColumn.trim();
-            if (!typed) return;
-
-            // The key is derived, never typed. It ends up in every cell row and in the drift
-            // table, so letting somebody type "FILE CR " would be a spelling to live with.
-            const key = typed.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-            if (!key) return;
-
-            void runAddColumn(() =>
-              apply(
-              null,
-              () =>
-                perEnvironment
-                  ? send<Snapshot>('/api/v1/config/columns/grouped', 'POST', {
-                      group_key: key,
-                      group_label: typed.slice(0, 12).toUpperCase(),
-                      full: typed,
-                      allowed: [...STATUS_SETS.load],
-                    })
-                  : send<Snapshot>('/api/v1/config/columns', 'POST', {
-                      key,
-                      label: typed.slice(0, 12).toUpperCase(),
-                      full: typed,
-                      allowed: [...STATUS_SETS.simple],
-                      counts: true,
-                    }),
-              ),
-            ).then((result) => {
-              if (result) setNewColumn('');
-            });
-          }}
-          style={{
-            display: 'flex',
-            gap: 'var(--space-2)',
-            marginTop: 'var(--space-4)',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-          }}
-        >
-          <input
-            className="input"
-            style={{ width: 240 }}
-            value={newColumn}
-            onChange={(event) => setNewColumn(event.target.value)}
-            placeholder="New column, e.g. SMOKE TEST"
-            aria-label="New column name"
-          />
-          <label
-            style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
-            title="Lab, preprod and prod are not a sequence — prod can be loaded while lab never was, because lab was down when the window opened. One status per deliverable cannot say that."
-          >
-            <input
-              type="checkbox"
-              checked={perEnvironment}
-              onChange={(event) => setPerEnvironment(event.target.checked)}
-              disabled={config.environments.length === 0}
-            />
-            track it per environment
-          </label>
-          <button
-            type="submit"
-            className="btn btn-secondary"
-            disabled={!canConfig || addingColumn}
-            title={canConfig ? undefined : reasonFor('project.config')}
-          >
-            {perEnvironment ? 'Add deliverable' : 'Add column'}
-          </button>
-          <span
-            style={{
-              fontSize: 12,
-              color: 'var(--color-neutral-600)',
-              flexBasis: '100%',
-              textWrap: 'pretty',
-            }}
-          >
-            {config.environments.length === 0
-              ? 'This project has no environments configured, so a deliverable cannot be spread across them yet.'
-              : perEnvironment
-                ? `One header with ${config.environments.length} columns under it — ${config.environments
-                    .map((environment) => environment.short_label)
-                    .join(', ')} — and only prod counts toward readiness. A lab tick records where something has been; it is not part of the definition of done.`
-                : 'One column, counting toward readiness. Adjust its statuses in the table above once it exists.'}
-          </span>
-        </form>
-      </Blueprint>
-
-      <div
-        className="split"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 'var(--space-8)',
-          alignItems: 'start',
-        }}
-      >
-        <ConfigSet
-          title={words.module.many}
-          hint="more will come"
-          list="modules"
-          placeholder="e.g. HSS"
-          values={config.module_names.map((name) => ({ key: name, label: name }))}
-        />
-        <ConfigSet
-          title="Pipeline stages"
-          hint="board columns"
-          list="stages"
-          placeholder="New stage name"
-          values={config.stages.map((stage) => ({ key: stage.id, label: stage.label }))}
-        />
-        <ConfigSet
-          title="Link types"
-          hint={`attachable to a ${words.subModule.lower}`}
-          list="link_types"
-          placeholder="e.g. Test report"
-          values={config.link_types.map((type) => ({ key: type, label: type }))}
-        />
-
-        <Environments environments={config.environments} columns={config.columns} />
-
-        <WordingPanel />
-
-        <StepsPanel />
-
-        <div style={{ gridColumn: '1 / -1' }}>
-          <ProcessStagesPanel />
-        </div>
-
-        <div style={{ gridColumn: '1 / -1' }}>
-          <TicketStagesPanel />
-        </div>
-
-        <div style={{ gridColumn: '1 / -1' }}>
-          <AssignmentsGrid />
-        </div>
-
-        <div style={{ gridColumn: '1 / -1' }}>
-          <WorkSettingsPanel />
-        </div>
-
-        <div style={{ gridColumn: '1 / -1' }}>
-          <Blueprint>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'space-between',
-                gap: 'var(--space-3)',
-                marginBottom: 'var(--space-4)',
-                flexWrap: 'wrap',
-              }}
-            >
-              <h4 className="section-heading" style={{ margin: 0 }}>
-                Status vocabulary
-              </h4>
-              <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
-                shared across the project — columns pick from it
-              </span>
-            </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
-                gap: 'var(--space-3)',
-              }}
-            >
-              {Object.entries(STATUS_VOCABULARY).map(([key, entry]) => {
-                const tone = TONE_STYLE[entry.tone];
-                return (
-                  <div
-                    key={key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-3)',
-                      border: '1px solid var(--color-divider)',
-                      padding: 'var(--space-2) var(--space-3)',
-                    }}
-                  >
-                    <span
-                      aria-hidden
-                      style={{
-                        width: 22,
-                        height: 22,
-                        flex: 'none',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 12,
-                        background: tone.bg,
-                        color: tone.fg,
-                        border: `1px solid ${tone.border}`,
-                      }}
-                    >
-                      {entry.mark}
-                    </span>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13 }}>{entry.label}</div>
-                      <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
-                        {TONE_DESCRIPTION[entry.tone]}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Blueprint>
-        </div>
-
-        {/*
-          This card said "Super admin — later, the screen is not built" long after the console at
-          /platform was. It now points there, and only for the people who can open it.
-        */}
-        {snapshot.me.is_super_admin ? (
-          <div
-            style={{
-              gridColumn: '1 / -1',
-              border: '1px dashed var(--color-neutral-400)',
-              padding: 'var(--space-6)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 'var(--space-6)',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <h4 className="section-heading" style={{ margin: '0 0 var(--space-1)' }}>
-                Super admin
-              </h4>
               <div
                 style={{
-                  fontSize: 13,
-                  color: 'var(--color-neutral-700)',
-                  maxWidth: '70ch',
-                  textWrap: 'pretty',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+                  gap: 'var(--space-3)',
                 }}
               >
-                Creating organisations and onboarding their first admin happens one level above this
-                screen, in the super admin console.
+                {Object.entries(STATUS_VOCABULARY).map(([key, entry]) => {
+                  const tone = TONE_STYLE[entry.tone];
+                  return (
+                    <div
+                      key={key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-3)',
+                        border: '1px solid var(--color-divider)',
+                        padding: 'var(--space-2) var(--space-3)',
+                      }}
+                    >
+                      <span
+                        aria-hidden
+                        style={{
+                          width: 22,
+                          height: 22,
+                          flex: 'none',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 12,
+                          background: tone.bg,
+                          color: tone.fg,
+                          border: `1px solid ${tone.border}`,
+                        }}
+                      >
+                        {entry.mark}
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13 }}>{entry.label}</div>
+                        <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
+                          {TONE_DESCRIPTION[entry.tone]}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-            <a href="/platform" className="btn btn-secondary" style={{ flex: 'none' }}>
-              Open console
-            </a>
+            </Blueprint>
           </div>
-        ) : null}
-      </div>
+
+          </div>
+        </>
+      ) : null}
+
+      {tab === 'workflow' ? (
+        <div style={{ display: 'grid', gap: 'var(--space-8)' }}>
+          <ProcessStagesPanel />
+          <TicketStagesPanel />
+          <WorkSettingsPanel />
+          <ConfigSet
+            title="Readiness buckets"
+            hint="the Pipeline’s fallback when there are no process stages"
+            list="stages"
+            placeholder="New stage name"
+            values={config.stages.map((stage) => ({ key: stage.id, label: stage.label }))}
+          />
+        </div>
+      ) : null}
+
+      {tab === 'checklists' ? <StepsPanel /> : null}
+
+      {tab === 'team' ? <AssignmentsGrid /> : null}
+
+      {tab === 'wording' ? <WordingPanel /> : null}
     </div>
   );
 }

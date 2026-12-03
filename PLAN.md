@@ -222,7 +222,7 @@ Asked for after Phase 2 ("minor issues"). What was built:
   - the 2 Dec production dump migrated V4→V7 with the CR_AUTOMATION seed correct, and the real
     snapshot and pages render.
 
-## Phase 3 — Tickets (discussions become trackable; Defects merged) — DONE (uncommitted)
+## Phase 3 — Tickets (discussions become trackable; Defects merged) — DONE (3f33a53)
 
 **Model.** `threads` gain (migration **V7**): `type`
 (`question | issue | delay | redesign | defect`), `stage_id`, `assignee_id`, `severity`,
@@ -300,19 +300,28 @@ the assignee and opener.
   Readiness buckets stay as a toggle and as the fallback. The sub-module header shows "at <stage>".
   Tests: backend 313, frontend 70, e2e 665/665; dump upgrade V4 → V9 clean.
 
-## Phase 4 — Navigation and screens
+## Phase 4 — Navigation and screens — DONE (uncommitted)
 
-- **Top nav:** Overview · Matrix · Schedule · Tickets · My work · Drift, and an admin menu with
-  Configure · Access · Audit.
-- **Overview** takes over from the Pipeline page (removed): stage buckets stay, driven by the
-  same `stageIndex` rule, plus delay analytics (days lost by cause, open tickets by stage,
-  overdue assignments).
-- **Sub-module screen tabs:** Deliverables · Checklist · Team · Timeline · Tickets · Links.
-- **Configure tabs:** Project · Columns & environments · Workflow (pipeline stages, ticket stages,
-  delay causes, work-log settings, leave types) · Checklists · Team & assignments · Wording.
-  Library moves into "Add sub-module".
-- Hard-coded "sub-module" text replaced with the project's own wording (`AppShell.tsx:30`,
-  `audit/page.tsx:95,125`, `pipeline/page.tsx:32`).
+As built (frontend only, no migration):
+- **Top nav:** Overview · My work · Matrix · Pipeline · Schedule · Tickets · Drift, plus an
+  **Admin ▾** menu (Configure · Access · Audit). The "Sub-module" and "Library" tabs are gone.
+  Pipeline stays — the user asked for it to be linked and tracked after this plan was written.
+- **Overview** (`/`): readiness figures as before, plus a delivery block — sub-modules per process
+  stage (late counts, finished bar), days lost to delays by cause, open tickets by stage with
+  overdue counts, overdue assignments. Helpers in `lib/shared/overview.ts` (tested).
+- **Sub-module screen tabs** (`?tab=`): Deliverables (with handover and sub-activities) · Process ·
+  Checklist · Team · Tickets · Timeline (log work, timeline, last run, artifacts) · Links. Counts on
+  the tabs: readiness, stages done, people, open tickets, links.
+- **Configure tabs** (`?tab=`): Project (projects, modules, link types) · Columns & environments
+  (columns, environments, status vocabulary) · Workflow (process stages, ticket stages and delay
+  causes, work-log settings, readiness buckets) · Checklists · Team & assignments · Wording.
+- **Library** became "Add a sub-module": create directly, or clone from the library.
+- Hard-coded "sub-module"/"sub-activity" text on the matrix, audit, schedule, deliverables, process
+  and checklist screens now uses the project's wording.
+- Fix found on the way (user report "adding a key in matrix is not working"): a column name over
+  40 characters made a key the database rejected → 500. The UI now caps the derived key (40, or 24
+  per-environment) and shows it; the server refuses over-long keys, labels and names with 422.
+- Tests: frontend 74, backend 313, e2e 667/667; every screen and tab renders on the real dump.
 
 ## How each phase is built
 
