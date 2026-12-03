@@ -6,6 +6,7 @@ import io.mtms.application.SnapshotService;
 import io.mtms.application.usecase.DiscussionUseCases;
 import io.mtms.domain.model.Scope;
 import io.mtms.domain.view.Snapshot;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -46,7 +47,7 @@ public class DiscussionController {
 
   @PostMapping("/threads")
   public ApiResponse.Success<Snapshot> openThread(
-      @RequestBody ThreadRequest request, Actor actor) {
+      @Valid @RequestBody ThreadRequest request, Actor actor) {
 
     discussions.openThread(
         actor, scope(request.scopeType()), request.scopeId(), request.topic(), request.body());
@@ -64,7 +65,7 @@ public class DiscussionController {
    */
   @PostMapping("/threads/{id}/comments")
   public ApiResponse.Success<Snapshot> comment(
-      @PathVariable("id") UUID threadId, @RequestBody CommentRequest request, Actor actor) {
+      @PathVariable("id") UUID threadId, @Valid @RequestBody CommentRequest request, Actor actor) {
 
     discussions.comment(actor, threadId, request.body());
     return ApiResponse.ok(snapshots.of(actor));

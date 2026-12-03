@@ -179,6 +179,36 @@ public class NotificationUseCases {
                 Instant.now())));
   }
 
+  /**
+   * One notification written by the system rather than by a person — the daily due-date job.
+   *
+   * <p>There is no actor to leave out, so the only rule from {@link #notify} that applies is the
+   * second: a deactivated account is skipped. Returns whether anything was written.
+   */
+  @Transactional
+  public boolean notifySystem(
+      UUID tenantId,
+      UUID projectId,
+      UUID userId,
+      Notifications.Kind kind,
+      String title,
+      String body,
+      String link) {
+
+    Tenancy.User user = access.findUser(tenantId, userId).orElse(null);
+    if (user == null || user.status() == Tenancy.UserStatus.DEACTIVATED) {
+      return false;
+    }
+    Instant now = Instant.now();
+    Notifications.Notification written =
+        Notifications.Notification.of(tenantId, projectId, userId, kind, title, body, link, now);
+    notifications.insert(List.of(written));
+    if (notifier.deliver(written, user.email())) {
+      notifications.markDelivered(List.of(written.id()), now);
+    }
+    return true;
+  }
+
   /** Everybody in this organisation holding any of these roles — who a team notification reaches. */
   public Set<UUID> holdersOf(Actor actor, Collection<UUID> roleIds) {
     if (roleIds.isEmpty()) {

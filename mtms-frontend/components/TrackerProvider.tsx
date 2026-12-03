@@ -52,17 +52,6 @@ interface TrackerContextValue {
   /** Where a module's detail page lives. Always a real route here — every page is dynamic. */
   subModuleHref: (id: string) => string;
   signOut: () => Promise<void>;
-  /**
-   * Always false in this build.
-   *
-   * Kept on the context because several screens branch on it to show the demo's role
-   * switcher and reset button. This repository talks to a real service, so those controls
-   * stay hidden — the two below are the inert half of that same pair, and they are here so
-   * the screens compile unchanged against both this provider and the one in `mtms-static`.
-   */
-  isDemo: boolean;
-  switchRole: (roleId: string) => void;
-  resetToSeed: () => void;
 }
 
 const TrackerContext = createContext<TrackerContextValue | null>(null);
@@ -140,9 +129,6 @@ export function TrackerProvider({ initial, children }: { initial: Snapshot; chil
       subModuleById: (id) => snapshot.sub_modules.find((subModule) => subModule.id === id),
       subModuleHref: (id) => `/sub-modules/${id}`,
       signOut,
-      isDemo: false,
-      switchRole: () => undefined,
-      resetToSeed: () => undefined,
     };
   }, [snapshot, pending, error, notice, apply, signOut]);
 

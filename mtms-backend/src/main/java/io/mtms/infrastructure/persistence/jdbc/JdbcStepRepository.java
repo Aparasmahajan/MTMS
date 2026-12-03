@@ -336,14 +336,16 @@ public class JdbcStepRepository implements StepRepository {
   public void insertEntry(Steps.Entry entry) {
     jdbc.update(
         """
-        INSERT INTO step_list_entries (id, step_list_id, step_definition_id, order_index)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO step_list_entries
+               (id, step_list_id, step_definition_id, order_index, created_at)
+        VALUES (?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE order_index = VALUES(order_index)
         """,
         entry.id(),
         entry.stepListId(),
         entry.definitionId(),
-        entry.orderIndex());
+        entry.orderIndex(),
+        Sql.timestamp(entry.createdAt()));
   }
 
   @Override

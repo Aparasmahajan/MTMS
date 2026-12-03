@@ -6,6 +6,8 @@ import io.mtms.application.port.ProjectRepository;
 import io.mtms.application.port.DiscussionRepository;
 import io.mtms.application.port.OwnerRepository;
 import io.mtms.application.port.StepRepository;
+import io.mtms.application.port.ProcessRepository;
+import io.mtms.application.port.WorkRepository;
 import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Tenancy;
 import java.util.HashMap;
@@ -33,14 +35,40 @@ public class JdbcProjectRepository implements ProjectRepository {
   private final StepRepository steps;
   private final OwnerRepository owners;
   private final DiscussionRepository discussions;
+  private final WorkRepository work;
+  private final ProcessRepository process;
 
   public JdbcProjectRepository(
       JdbcTemplate jdbc, ObjectMapper mapper, StepRepository steps, OwnerRepository owners, DiscussionRepository discussions) {
+    this(jdbc, mapper, steps, owners, discussions, null);
+  }
+
+  public JdbcProjectRepository(
+      JdbcTemplate jdbc,
+      ObjectMapper mapper,
+      StepRepository steps,
+      OwnerRepository owners,
+      DiscussionRepository discussions,
+      WorkRepository work) {
+    this(jdbc, mapper, steps, owners, discussions, work, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public JdbcProjectRepository(
+      JdbcTemplate jdbc,
+      ObjectMapper mapper,
+      StepRepository steps,
+      OwnerRepository owners,
+      DiscussionRepository discussions,
+      WorkRepository work,
+      ProcessRepository process) {
     this.jdbc = new Db(jdbc);
     this.mapper = mapper;
     this.steps = steps;
     this.owners = owners;
     this.discussions = discussions;
+    this.work = work;
+    this.process = process;
   }
 
   /**
@@ -147,7 +175,12 @@ public class JdbcProjectRepository implements ProjectRepository {
             // make impossible.
             steps.load(projectId),
             owners.load(projectId),
-            discussions.load(projectId)));
+            discussions.load(projectId),
+            work == null
+                ? null
+                : work.load(
+                    projectId, java.time.LocalDate.now().minusDays(WorkRepository.HISTORY_DAYS)),
+            process == null ? null : process.load(projectId)));
   }
 
   @Override

@@ -186,7 +186,7 @@ export function DiscussionPanel({
             if (!topic.trim()) return;
             void runRaise(() =>
               apply(null, () =>
-                // snake_case — see OwnersPanel. A camelCase key does not bind and arrives null.
+                // snake_case — see TeamPanel. A camelCase key does not bind and arrives null.
                 send<Snapshot>('/api/v1/discussions/threads', 'POST', {
                   scope_type: scopeType,
                   scope_id: scopeId,

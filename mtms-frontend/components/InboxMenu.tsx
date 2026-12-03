@@ -23,7 +23,11 @@ const KIND_MARK: Record<NotificationView['kind'], string> = {
   mention: '@',
   'step.blocked': '⊘',
   'step.ready': '●',
-  account: '⚿',
+  // Not ⚿, which the app's fonts and most system ones lack — it drew as an empty box.
+  account: '✉',
+  assignment: '+',
+  'assignment.due': '◷',
+  'assignment.overdue': '!',
 };
 
 export function InboxMenu() {
@@ -148,6 +152,9 @@ export function InboxMenu() {
             border: '1px solid var(--color-text)',
             zIndex: 40,
             textTransform: 'none',
+            // The header is nowrap, and this inherited it: the single-use link ran off the
+            // right edge and was clipped, on the one row whose job is to show it whole.
+            whiteSpace: 'normal',
             letterSpacing: 0,
           }}
         >
@@ -209,8 +216,11 @@ export function InboxMenu() {
                 gap: 'var(--space-2)',
                 width: '100%',
                 padding: 'var(--space-2) var(--space-3)',
-                borderBottom: '1px solid var(--color-divider)',
+                // `border: 0` first: after `borderBottom` it reset it, and rows had no divider.
                 border: 0,
+                borderBottom: '1px solid var(--color-divider)',
+                // Buttons do not inherit the page font; these were drawing in Arial.
+                font: 'inherit',
                 background: notification.unread ? 'var(--color-accent-100)' : 'transparent',
                 textAlign: 'left',
                 color: 'inherit',

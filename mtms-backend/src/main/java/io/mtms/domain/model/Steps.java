@@ -131,8 +131,22 @@ public final class Steps {
    * <p>{@code orderIndex} is here and not on {@link Definition}. That is the whole reason this
    * table exists separately: sub-module A runs steps 1 to 2 to 3 while sub-module B, on the same
    * module, runs 5 to 4 to 6, and a step cannot be both first and third at once.
+   *
+   * @param createdAt when the step was put on this list. Null for entries written before
+   *     V4 — there is nothing honest to backfill — and step timing falls back to an estimate.
    */
-  public record Entry(UUID id, UUID stepListId, UUID definitionId, int orderIndex) {}
+  public record Entry(
+      UUID id, UUID stepListId, UUID definitionId, int orderIndex, Instant createdAt) {
+
+    /** An entry whose time on the list is not known. Writers pass the time explicitly. */
+    public Entry(UUID id, UUID stepListId, UUID definitionId, int orderIndex) {
+      this(id, stepListId, definitionId, orderIndex, null);
+    }
+
+    public Entry withOrderIndex(int newOrderIndex) {
+      return new Entry(id, stepListId, definitionId, newOrderIndex, createdAt);
+    }
+  }
 
   /**
    * Where an entry stands right now.

@@ -107,6 +107,13 @@ public class AccountUseCases {
         continue;
       }
 
+      // A reset link cannot be used to sign in to a suspended organisation, so do not send one.
+      if (!user.isSuperAdmin()
+          && io.mtms.application.SuspendedOrganisations.isSuspended(access, user.tenantId())) {
+        log.info("Password reset asked for {}, whose organisation is suspended", user.email());
+        continue;
+      }
+
       // One link per account per few minutes. The endpoint is unauthenticated, so without this
       // anybody could mail-bomb any address — and every request also replaced the outstanding
       // link, silently killing one an administrator had just handed over. A link issued less

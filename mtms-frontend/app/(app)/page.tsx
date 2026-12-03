@@ -38,7 +38,7 @@ export default function DashboardPage() {
       partWay: subModules.length - fullyDone - notStarted,
       blankCells,
       noTarget: subModules.filter((subModule) => !subModule.fni_target_date).length,
-      noOwner: subModules.filter((subModule) => !subModule.owner).length,
+      noOwner: subModules.filter((subModule) => subModule.owners.length === 0).length,
       noRitm: subModules.filter((subModule) => {
         const cell = subModule.cells.find((entry) => entry.column_key === 'ritm');
         return !cell || cell.status !== 'raised';
@@ -102,7 +102,7 @@ export default function DashboardPage() {
   const gaps = [
     { count: stats.blankCells, text: 'cells with no status at all, so readiness cannot be trusted' },
     { count: stats.noTarget, text: `${words.subModule.lowerMany} with no target date for prod loading` },
-    { count: stats.noOwner, text: `${words.subModule.lowerMany} with no owner recorded` },
+    { count: stats.noOwner, text: `${words.subModule.lowerMany} with nobody assigned` },
     ...(ritmColumn
       ? [
           {
@@ -118,7 +118,7 @@ export default function DashboardPage() {
       <PageTitle
         kicker={`${snapshot.org.name} / ${snapshot.project.key}`}
         title="Prod readiness"
-        lede={`${subModules.length} ${words.subModule.lowerMany} across ${byModule.length} ${words.module.lowerMany}. A ${words.subModule.lower} is one ${words.module.lower} plus one piece of work on it; readiness is measured per deliverable.`}
+        lede={`${subModules.length} ${subModules.length === 1 ? words.subModule.lower : words.subModule.lowerMany} across ${byModule.length} ${byModule.length === 1 ? words.module.lower : words.module.lowerMany}. A ${words.subModule.lower} is one ${words.module.lower} plus one piece of work on it; readiness is measured per deliverable.`}
         actions={
           <>
             <Link href="/matrix" className="btn btn-secondary">

@@ -75,7 +75,7 @@ public class ProjectController {
 
   @PostMapping("/projects/members")
   public ApiResponse.Success<Snapshot> addMember(
-      @RequestBody AddMemberRequest request, Actor actor) {
+      @Valid @RequestBody AddMemberRequest request, Actor actor) {
     access.addMember(
         actor,
         RequestIds.uuid(request.userId(), "user_id"),
@@ -87,7 +87,7 @@ public class ProjectController {
 
   @PatchMapping("/projects/members/{id}")
   public ApiResponse.Success<Snapshot> changeMemberRole(
-      @PathVariable("id") UUID membershipId, @RequestBody ChangeRoleRequest request, Actor actor) {
+      @PathVariable("id") UUID membershipId, @Valid @RequestBody ChangeRoleRequest request, Actor actor) {
     access.changeMemberRole(actor, membershipId, RequestIds.uuid(request.roleId(), "role_id"));
     return ApiResponse.ok(snapshots.of(actor));
   }
@@ -119,7 +119,7 @@ public class ProjectController {
   /** Grants one role across every project in the organisation, present and future. */
   @PostMapping("/organisation/members")
   public ApiResponse.Success<Snapshot> grantOrganisationWide(
-      @RequestBody OrgMemberRequest request, Actor actor) {
+      @Valid @RequestBody OrgMemberRequest request, Actor actor) {
 
     access.grantOrganisationWide(
         actor,
@@ -131,7 +131,7 @@ public class ProjectController {
   /** Changes the role on an organisation-wide membership. */
   @PatchMapping("/organisation/members/{id}")
   public ApiResponse.Success<Snapshot> changeOrganisationWideRole(
-      @PathVariable("id") UUID membershipId, @RequestBody ChangeRoleRequest request, Actor actor) {
+      @PathVariable("id") UUID membershipId, @Valid @RequestBody ChangeRoleRequest request, Actor actor) {
 
     access.changeOrganisationWideRole(
         actor, membershipId, RequestIds.uuid(request.roleId(), "role_id"));
@@ -195,7 +195,7 @@ public class ProjectController {
    * was already written to display it and had simply never been given it.
    */
   @PostMapping("/invitations")
-  public ApiResponse.Success<Snapshot> invite(@RequestBody InviteRequest request, Actor actor) {
+  public ApiResponse.Success<Snapshot> invite(@Valid @RequestBody InviteRequest request, Actor actor) {
     AccessUseCases.Invited invited =
         access.invite(
             actor,
@@ -239,7 +239,7 @@ public class ProjectController {
    */
   @PatchMapping("/users/{id}")
   public ApiResponse.Success<Snapshot> renameUser(
-      @PathVariable("id") UUID userId, @RequestBody RenameUserRequest request, Actor actor) {
+      @PathVariable("id") UUID userId, @Valid @RequestBody RenameUserRequest request, Actor actor) {
 
     access.renameUser(actor, userId, request.displayName());
 
@@ -288,7 +288,7 @@ public class ProjectController {
    */
   @PatchMapping("/roles/{id}/grants")
   public ApiResponse.Success<Snapshot> setGrant(
-      @PathVariable("id") UUID roleId, @RequestBody GrantRequest request, Actor actor) {
+      @PathVariable("id") UUID roleId, @Valid @RequestBody GrantRequest request, Actor actor) {
 
     if (request == null || request.permission() == null || request.permission().isBlank()) {
       throw io.mtms.application.ServiceException.validation(
