@@ -138,6 +138,10 @@ export MTMS_APP_BASE_URL="http://YOUR-SERVER:6010"
 # so it is one class and one dependency away rather than done. See `Notifier`.
 # export MTMS_NOTIFICATIONS_WEBHOOK_URL="https://outlook.office.com/webhook/..."
 
+# Due-date reminders run daily at 08:00 server time. Set your team's zone, or they arrive at
+# 08:00 UTC. MTMS_REMINDERS_CRON changes the time; MTMS_REMINDERS_ENABLED=false turns them off.
+# export MTMS_REMINDERS_ZONE="Asia/Kolkata"
+
 # See "The four traps" below before changing these.
 export MTMS_SECURITY_SECURE_COOKIES=false
 export MTMS_CACHE_TYPE=memory

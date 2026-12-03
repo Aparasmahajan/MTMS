@@ -118,6 +118,7 @@ public class SnapshotService {
         snapshot.drift(),
         snapshot.timing(),
         snapshot.stepTiming(),
-        snapshot.myWork());
+        snapshot.myWork(),
+        snapshot.work());
   }
 }

@@ -7,9 +7,12 @@ import { send } from '@/lib/client/api';
 import {
   STATUS_LABEL,
   STATUSES,
-  dueLine,
+  leaveOn,
+  today,
   urgencyColor,
   urgencyOf,
+  workingDueLine,
+  workOf,
 } from '@/lib/shared/schedule';
 import type { AssignmentStatus, OwnerGroupView, OwnerView, Snapshot } from '@/lib/shared/views';
 
@@ -123,6 +126,8 @@ export function TeamPanel({
                   canManage={canManage}
                   isMe={person.user_id === snapshot.me.user_id}
                   manageReason={reasonFor('assignment.manage')}
+                  dueText={workingDueLine(person.due_date, person.user_id, workOf(snapshot))}
+                  away={leaveOn(person.user_id, today(), workOf(snapshot).leave)?.type ?? null}
                   onUpdate={(body) => update(person, body)}
                   onRemove={() =>
                     void apply(null, () =>
@@ -248,9 +253,13 @@ function PersonRow({
   canManage,
   isMe,
   manageReason,
+  dueText,
+  away,
   onUpdate,
   onRemove,
 }: {
+  dueText: string;
+  away: string | null;
   person: OwnerView;
   overall: boolean;
   isModule: boolean;
@@ -284,6 +293,7 @@ function PersonRow({
       >
         {person.display_name}
         {isMe ? ' (you)' : ''}
+        {away ? <span style={{ color: 'var(--color-warning)' }}> · {away.toLowerCase()} today</span> : null}
       </span>
 
       <select
@@ -326,7 +336,7 @@ function PersonRow({
       />
 
       <span style={{ color: urgencyColor(urgency), fontWeight: urgency === 'overdue' ? 600 : 400 }}>
-        {person.status === 'done' ? 'done' : dueLine(person.due_date)}
+        {person.status === 'done' ? 'done' : dueText}
       </span>
       {isModule && person.cascade_down ? (
         <span className="kicker" style={{ fontSize: 10 }} title="Also on every sub-module of this module, including new ones">

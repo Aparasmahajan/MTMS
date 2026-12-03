@@ -63,7 +63,8 @@ public record Snapshot(
      * The reader's own assignments in this project, soonest due first. Built per reader, which
      * the cache key already allows for: it includes the user.
      */
-    List<Views.AssignmentView> myWork) {
+    List<Views.AssignmentView> myWork,
+    Views.WorkView work) {
 
   /**
    * @param permissions this user's effective permissions in <em>this</em> project. The client

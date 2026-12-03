@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint } from '@/components/primitives';
 import { send } from '@/lib/client/api';
-import { urgencyColor, urgencyOf } from '@/lib/shared/schedule';
+import { leaveOn, today, urgencyColor, urgencyOf, workOf } from '@/lib/shared/schedule';
 import type { OwnerGroupView, Snapshot } from '@/lib/shared/views';
 
 /**
@@ -34,6 +34,8 @@ export function AssignmentsGrid() {
     ...snapshot.roles.filter((role) => !role.hidden).map((role) => ({ id: role.id, label: role.name })),
   ];
   const people = snapshot.users.filter((user) => user.status !== 'removed');
+  const { leave } = workOf(snapshot);
+  const now = today();
 
   const rows: Row[] = [];
   for (const module of snapshot.config.modules) {
@@ -150,6 +152,11 @@ export function AssignmentsGrid() {
                             }}
                           >
                             {person.display_name}
+                            {leaveOn(person.user_id, now, leave) ? (
+                              <span style={{ color: 'var(--color-warning)', marginLeft: 4 }} title={`${leaveOn(person.user_id, now, leave)?.type} today`}>
+                                · away
+                              </span>
+                            ) : null}
                           </span>
                         ))}
                       </div>

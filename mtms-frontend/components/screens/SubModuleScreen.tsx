@@ -4,15 +4,19 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { notFound, useParams } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
-import { Blueprint, SectionHeading, StatusMarker } from '@/components/primitives';
+import { Blueprint, SectionHeading } from '@/components/primitives';
+import { DeliverablesEditor } from '@/components/DeliverablesEditor';
+import { ProcessPanel } from '@/components/process/ProcessPanel';
 import { DiscussionPanel } from '@/components/DiscussionPanel';
 import { TeamPanel } from '@/components/TeamPanel';
+import { LogWorkForm } from '@/components/work/LogWorkForm';
+import { Timeline } from '@/components/work/Timeline';
+import { loggableSubModules } from '@/components/work/loggable';
 import { StepChecklist } from '@/components/StepChecklist';
 import { send } from '@/lib/client/api';
-import { optimisticAdvance } from '@/lib/client/optimistic';
 import { assigneeLine } from '@/lib/shared/schedule';
 import { toneOf, TONE_STYLE } from '@/lib/shared/vocabulary';
-import { cellPresentation, formatStamp, type SubModuleView, type Snapshot } from '@/lib/shared/views';
+import { formatStamp, type SubModuleView, type Snapshot } from '@/lib/shared/views';
 
 /**
  * The module screen — everything about one module, and the only place the FNI chain
@@ -32,6 +36,10 @@ function subActivityActionStyle(enabled: boolean) {
     cursor: enabled ? 'pointer' : 'not-allowed',
     padding: 0,
   } as const;
+}
+
+function peopleOn(groups: SubModuleView['owners']): number {
+  return groups.reduce((sum, group) => sum + group.people.length, 0);
 }
 
 function blockersFor(subModule: SubModuleView): string[] {
@@ -54,17 +62,22 @@ export function SubModuleScreen() {
   const [linkUrl, setLinkUrl] = useState('');
   const [newSubActivity, setNewSubActivity] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [teamOpen, setTeamOpen] = useState<string | null>(null);
 
   if (!subModule) notFound();
 
-  const { columns, stages, link_types: linkTypes, module_names: moduleNames } = snapshot.config;
+  const { stages, link_types: linkTypes, module_names: moduleNames } = snapshot.config;
   const stage = stages[subModule.stage_index];
   const blockers = blockersFor(subModule);
   const canSignOff = can('fni.signoff');
   const canSetDate = can('fni.date');
   const canEdit = can('module.edit');
-  const canUpdate = can('deliverable.update');
   const canConfirmProd = can('prod.confirm');
+  // Only this sub-module, and only if the reader may log on it — the server's rule.
+  const logOptions = loggableSubModules(snapshot, can('assignment.manage')).filter(
+    (option) => option.id === subModule.id,
+  );
 
   const gateOpen = blockers.length === 0;
   const signOffDisabled = !canSignOff || (!subModule.closed && !gateOpen);
@@ -75,30 +88,6 @@ export function SubModuleScreen() {
       : blockers.length
         ? `Blocked — ${blockers.join('; ')}`
         : '';
-
-  function advance(columnKey: string) {
-    const cell = subModule!.cells.find((entry) => entry.column_key === columnKey);
-    if (!cell) return;
-    if (cell.rolled_up) {
-      setNotice(
-        'That value is rolled up from the sub-activities and cannot be edited directly. Change it on the matrix, under this module.',
-      );
-      return;
-    }
-    if (!canUpdate) {
-      setNotice(reasonFor('deliverable.update'));
-      return;
-    }
-    void apply(
-      (current) => optimisticAdvance(current, subModule!.id, null, columnKey, current.me.display_name),
-      () =>
-        send<Snapshot>('/api/v1/cells', 'PATCH', {
-          sub_module_id: subModule!.id,
-          sub_activity_id: null,
-          column_key: columnKey,
-        }),
-    );
-  }
 
   const handover = [
     { label: 'Dev complete, handed to testing', by: 'development team', ok: subModule.readiness >= 50 },
@@ -180,7 +169,62 @@ export function SubModuleScreen() {
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <h1 style={{ wordBreak: 'break-word' }}>{subModule.name}</h1>
+          {nameDraft === null ? (
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+              <h1 style={{ wordBreak: 'break-word' }}>{subModule.name}</h1>
+              <button
+                type="button"
+                disabled={!canEdit || subModule.closed}
+                title={
+                  canEdit
+                    ? subModule.closed
+                      ? `This ${words.subModule.lower} is closed. Reopen it before renaming it.`
+                      : `Rename this ${words.subModule.lower}`
+                    : reasonFor('module.edit')
+                }
+                onClick={() => setNameDraft(subModule.name)}
+                style={subActivityActionStyle(canEdit && !subModule.closed)}
+              >
+                rename
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const value = nameDraft.trim();
+                if (!value || value === subModule.name) {
+                  setNameDraft(null);
+                  return;
+                }
+                void apply(null, () =>
+                  send<Snapshot>(`/api/v1/sub-modules/${subModule.id}`, 'PATCH', { name: value }),
+                ).then((saved) => {
+                  if (saved) setNameDraft(null);
+                });
+              }}
+              style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}
+            >
+              <input
+                className="input"
+                autoFocus
+                style={{ minWidth: 320, fontSize: 18 }}
+                value={nameDraft}
+                maxLength={240}
+                onChange={(event) => setNameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setNameDraft(null);
+                }}
+                aria-label={`New name for ${subModule.name}`}
+              />
+              <button type="submit" className="btn btn-primary">
+                Save
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => setNameDraft(null)}>
+                Cancel
+              </button>
+            </form>
+          )}
           <div
             style={{
               display: 'flex',
@@ -379,6 +423,8 @@ export function SubModuleScreen() {
             groups={subModule.owners}
           />
 
+          <ProcessPanel subModule={subModule} />
+
           {/*
             Steps sit above the deliverables, not inside them. The matrix answers "is it
             loaded"; the checklist answers "did the process happen" — two different questions
@@ -406,45 +452,7 @@ export function SubModuleScreen() {
             />
           ))}
 
-          <SectionHeading first>Deliverables</SectionHeading>
-          <Blueprint padded={false}>
-            <div className="scroll-subtle" style={{ maxHeight: 480, overflowY: 'auto' }}>
-              {subModule.cells.map((cell) => {
-                const column = columns.find((candidate) => candidate.key === cell.column_key);
-                // A column behind a switched-off environment is in the snapshot with its
-                // cell intact, but it is not part of this project's process right now.
-                if (!column || !column.active) return null;
-                const view = cellPresentation(cell, column);
-                return (
-                  <div
-                    key={cell.column_key}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-3)',
-                      padding: 'var(--space-2) var(--space-4)',
-                      borderBottom: '1px solid var(--color-divider)',
-                    }}
-                  >
-                    <StatusMarker cell={cell} column={column} size={22} onClick={() => advance(column.key)} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13 }}>{column.full}</div>
-                      <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
-                        {cell.rolled_up
-                          ? `rolled up from ${cell.sub_activity_count} sub-activities`
-                          : view.stamp}
-                        {column.counts ? '' : ' · does not count toward prod'}
-                        {column.environment ? ` · ${column.environment}` : ''}
-                      </div>
-                    </div>
-                    <span style={{ fontSize: 12, color: 'var(--color-neutral-700)', flex: 'none' }}>
-                      {view.status_label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </Blueprint>
+          <DeliverablesEditor subModule={subModule} />
         </div>
 
         <div>
@@ -454,48 +462,16 @@ export function SubModuleScreen() {
             threads={subModule.threads}
           />
 
-          <SectionHeading>Change history</SectionHeading>
-          <div className="bordered">
-            {snapshot.audit
-              .filter((entry) => entry.sub_module_id === subModule.id)
-              .slice(0, 8)
-              .map((entry) => (
-                <div
-                  key={entry.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    gap: 'var(--space-3)',
-                    padding: 'var(--space-2) var(--space-4)',
-                    borderBottom: '1px solid var(--color-divider)',
-                    fontSize: 12,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-heading)',
-                      letterSpacing: '.06em',
-                      textTransform: 'uppercase',
-                      width: 80,
-                      flex: 'none',
-                    }}
-                  >
-                    {entry.label}
-                  </span>
-                  <span style={{ flex: 1, color: 'var(--color-neutral-700)', wordBreak: 'break-word' }}>
-                    {entry.what}
-                  </span>
-                  <span style={{ color: 'var(--color-neutral-600)', flex: 'none' }}>
-                    {entry.who}, {formatStamp(entry.at)}
-                  </span>
-                </div>
-              ))}
-            {snapshot.audit.filter((entry) => entry.sub_module_id === subModule.id).length === 0 ? (
-              <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
-                No changes recorded against this sub-module.
-              </div>
-            ) : null}
-          </div>
+          {logOptions.length > 0 ? (
+            <>
+              <SectionHeading>Log work</SectionHeading>
+              <Blueprint>
+                <LogWorkForm options={logOptions} defaultSubModuleId={subModule.id} compact />
+              </Blueprint>
+            </>
+          ) : null}
+
+          <Timeline subModule={subModule} />
 
           <SectionHeading>
             Last execution ·{' '}
@@ -587,14 +563,13 @@ export function SubModuleScreen() {
             {subModule.sub_activities.map((subActivity) => {
               const editing = renaming?.id === subActivity.id;
               return (
+                <div key={subActivity.id} style={{ borderBottom: '1px solid var(--color-divider)' }}>
                 <div
-                  key={subActivity.id}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 'var(--space-3)',
                     padding: 'var(--space-3) var(--space-4)',
-                    borderBottom: '1px solid var(--color-divider)',
                   }}
                 >
                   {editing ? (
@@ -659,6 +634,15 @@ export function SubModuleScreen() {
                       <div style={{ display: 'flex', gap: 'var(--space-2)', flex: 'none' }}>
                         <button
                           type="button"
+                          aria-expanded={teamOpen === subActivity.id}
+                          title={`People and dates on ${subActivity.name}`}
+                          onClick={() => setTeamOpen(teamOpen === subActivity.id ? null : subActivity.id)}
+                          style={subActivityActionStyle(true)}
+                        >
+                          team{peopleOn(subActivity.owners) ? ` (${peopleOn(subActivity.owners)})` : ''} &amp; dates
+                        </button>
+                        <button
+                          type="button"
                           disabled={!canEdit}
                           title={canEdit ? undefined : reasonFor('module.edit')}
                           onClick={() => setRenaming({ id: subActivity.id, value: subActivity.name })}
@@ -698,6 +682,12 @@ export function SubModuleScreen() {
                       </div>
                     </>
                   )}
+                </div>
+                {teamOpen === subActivity.id ? (
+                  <div style={{ padding: '0 var(--space-4) var(--space-3)' }}>
+                    <TeamPanel scopeType="sub_activity" scopeId={subActivity.id} groups={subActivity.owners} compact />
+                  </div>
+                ) : null}
                 </div>
               );
             })}
@@ -760,7 +750,7 @@ export function SubModuleScreen() {
             }}
           >
             {subModule.sub_activities.length
-              ? 'The module row on the matrix is a roll-up: a column only counts as done when every sub-activity is done. Edit the sub-activity cells on the matrix.'
+              ? 'Each deliverable is a roll-up: it only counts as done when every sub-activity is done. Open a row under Deliverables to change each sub-activity, and use “team & dates” to assign people and due dates per sub-activity.'
               : 'This module has no sub-activities — its deliverable row is tracked directly. Adding the first one turns that row into a roll-up and carries the deliverables it already holds onto that sub-activity.'}
           </div>
 

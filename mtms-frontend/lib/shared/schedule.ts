@@ -1,4 +1,4 @@
-import type { AssignmentStatus } from './views';
+import type { AssignmentStatus, LeaveView, Snapshot, WorkSettingsView, WorkView } from './views';
 
 /**
  * Dates on assignments, worked out on the client.
@@ -84,4 +84,180 @@ export function assigneeLine(
   const lead = overall[0]?.display_name ?? distinct[0] ?? null;
   const more = distinct.length - 1;
   return more > 0 ? `${lead} +${more}` : lead;
+}
+
+// ---------------------------------------------------------------------------
+// Working days, leave and schedule flags
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_WORK: WorkView = {
+  settings: {
+    hours_required: false,
+    max_hours_per_day: 12,
+    edit_window_days: 7,
+    quiet_after_days: 3,
+    working_days: [1, 2, 3, 4, 5],
+    self_leave: true,
+    leave_types: ['Leave', 'Sick', 'Holiday', 'Comp-off'],
+  },
+  logs: [],
+  leave: [],
+  sees_all_logs: false,
+};
+
+/** The snapshot's work section, or the defaults from a server that predates it. */
+export function workOf(snapshot: Pick<Snapshot, 'work'>): WorkView {
+  return snapshot.work ?? DEFAULT_WORK;
+}
+
+/** yyyy-mm-dd plus `days` (negative to go back). */
+export function addDays(date: string, days: number): string {
+  const d = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) + days));
+  return d.toISOString().slice(0, 10);
+}
+
+/** ISO day of the week, Monday = 1 … Sunday = 7. */
+export function isoDay(date: string): number {
+  const d = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10))).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+export const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function isWorkingDay(date: string, settings: Pick<WorkSettingsView, 'working_days'>): boolean {
+  return settings.working_days.includes(isoDay(date));
+}
+
+/** The leave that takes this person out on this day: their own, or a holiday. */
+export function leaveOn(
+  userId: string | null,
+  date: string,
+  leave: readonly LeaveView[],
+): LeaveView | undefined {
+  return leave.find(
+    (entry) =>
+      date >= entry.start_date &&
+      date <= entry.end_date &&
+      (!entry.user_id || entry.user_id === userId),
+  );
+}
+
+/** Whether nobody should expect work from this person on this day. A half day still counts. */
+export function isDayOff(
+  userId: string | null,
+  date: string,
+  settings: Pick<WorkSettingsView, 'working_days'>,
+  leave: readonly LeaveView[],
+): boolean {
+  if (!isWorkingDay(date, settings)) return true;
+  const away = leaveOn(userId, date, leave);
+  return !!away && !away.half_day;
+}
+
+/**
+ * Working days strictly after `from` up to and including `to`, for one person — weekends,
+ * holidays and their full-day leave left out. Zero when `to` is not after `from`.
+ */
+export function workingDaysBetween(
+  from: string,
+  to: string,
+  settings: Pick<WorkSettingsView, 'working_days'>,
+  leave: readonly LeaveView[],
+  userId: string | null,
+): number {
+  let count = 0;
+  // Bounded: nothing on screen asks about more than a couple of years.
+  for (let day = addDays(from, 1), guard = 0; day <= to && guard < 800; day = addDays(day, 1), guard++) {
+    if (!isDayOff(userId, day, settings, leave)) count++;
+  }
+  return count;
+}
+
+/** "due in 3 working days", counting only days this person is expected to work. */
+export function workingDueLine(
+  dueDate: string | null | undefined,
+  userId: string | null,
+  work: Pick<WorkView, 'settings' | 'leave'>,
+  on: string = today(),
+): string {
+  if (!dueDate) return 'no due date';
+  if (dueDate < on) return dueLine(dueDate, on);
+  if (dueDate === on) return 'due today';
+  const left = workingDaysBetween(on, dueDate, work.settings, work.leave, userId);
+  return left === 1 ? 'due in 1 working day' : `due in ${left} working days`;
+}
+
+export type Flag = 'slipping' | 'quiet' | 'at_risk';
+
+export const FLAG_LABEL: Record<Flag, string> = {
+  slipping: 'Slipping',
+  quiet: 'Quiet',
+  at_risk: 'At risk',
+};
+
+export const FLAG_HINT: Record<Flag, string> = {
+  slipping: 'past its due date and not done',
+  quiet: 'active, but nothing logged for a while',
+  at_risk: 'due within 3 working days and less than half done',
+};
+
+/**
+ * What is worth a lead's attention about one assignment today.
+ *
+ * - **Slipping**: past the due date, not done.
+ * - **Quiet**: active, and no work logged for `quiet_after_days` working days (today not counted,
+ *   since today is not over). Measured from the last entry, else from when it was started.
+ * - **At risk**: not done, due within 3 working days, and under half done.
+ */
+export function flagsOf(
+  assignment: {
+    user_id: string;
+    status: AssignmentStatus;
+    due_date?: string | null;
+    started_at?: string | null;
+  },
+  context: {
+    /** yyyy-mm-dd of this person's latest entry on this work, if any. */
+    lastLogDate?: string | null;
+    /** 0–100: checklist progress if there is a checklist, else deliverable readiness. */
+    percentDone: number;
+    work: Pick<WorkView, 'settings' | 'leave'>;
+  },
+  on: string = today(),
+): Flag[] {
+  if (assignment.status === 'done') return [];
+  const { settings, leave } = context.work;
+  const flags: Flag[] = [];
+  const due = assignment.due_date;
+
+  if (due && due < on) flags.push('slipping');
+
+  if (assignment.status === 'active') {
+    const since = context.lastLogDate ?? assignment.started_at?.slice(0, 10) ?? null;
+    if (since && since < on) {
+      const silent = workingDaysBetween(since, addDays(on, -1), settings, leave, assignment.user_id);
+      if (silent >= settings.quiet_after_days) flags.push('quiet');
+    }
+  }
+
+  if (due && due >= on && context.percentDone < 50) {
+    const left = due === on ? 0 : workingDaysBetween(on, due, settings, leave, assignment.user_id);
+    if (left <= 3) flags.push('at_risk');
+  }
+  return flags;
+}
+
+/** Hours, as typed into a form: '' for none, otherwise a positive number. */
+export function parseHours(value: string): number | null | 'invalid' {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const hours = Number(trimmed);
+  if (!Number.isFinite(hours) || hours <= 0) return 'invalid';
+  return Math.round(hours * 100) / 100;
+}
+
+/** "2.5h" or "" when no hours were given. */
+export function hoursLabel(hours: number | null | undefined): string {
+  if (hours == null) return '';
+  return `${Number(hours).toString()}h`;
 }

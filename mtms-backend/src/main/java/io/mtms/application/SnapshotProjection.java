@@ -19,6 +19,7 @@ import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Scope;
 import io.mtms.domain.model.Steps;
 import io.mtms.domain.model.Tenancy;
+import io.mtms.domain.model.Work;
 import io.mtms.domain.view.DriftViews;
 import io.mtms.domain.view.Snapshot;
 import io.mtms.domain.view.StepViews;
@@ -144,7 +145,92 @@ public final class SnapshotProjection {
         driftView(data, columns, subModules, now),
         timingViews(data, activeColumns),
         stepTimingViews(data),
-        myWork(data, access, subModules, actor.userId()));
+        myWork(data, access, subModules, actor.userId()),
+        workView(data, access, actor));
+  }
+
+  /**
+   * The work log, leave and settings.
+   *
+   * <p>People who assign work see everybody's log; everybody else sees their own. Leave is seen
+   * by everybody — the team needs to know who is away — but a leave note only by the person on
+   * leave and people who assign work.
+   */
+  private static Views.WorkView workView(ProjectData data, AccessData access, Actor actor) {
+    boolean manager = actor.can(PermissionKey.ASSIGNMENT_MANAGE);
+    Work.Settings settings = data.work().settings();
+
+    Map<UUID, String> names = new HashMap<>();
+    access.users().forEach(user -> names.put(user.id(), user.displayName()));
+    Map<UUID, Modules.SubModule> subModulesById = new HashMap<>();
+    data.subModules().forEach(module -> subModulesById.put(module.id(), module));
+    Map<UUID, String> subActivityNames = new HashMap<>();
+    data.subActivities().forEach(sub -> subActivityNames.put(sub.id(), sub.name()));
+    Map<UUID, String> stepNames = new HashMap<>();
+    Map<UUID, String> definitionNames = new HashMap<>();
+    data.steps().definitions().forEach(definition -> definitionNames.put(definition.id(), definition.name()));
+    data.steps().entries().forEach(entry -> stepNames.put(entry.id(), definitionNames.get(entry.definitionId())));
+
+    List<Views.WorkLogView> logs =
+        data.work().logs().stream()
+            .filter(log -> manager || log.userId().equals(actor.userId()))
+            .filter(log -> subModulesById.containsKey(log.subModuleId()))
+            .map(
+                log -> {
+                  String label = subModulesById.get(log.subModuleId()).label();
+                  if (log.subActivityId() != null && subActivityNames.containsKey(log.subActivityId())) {
+                    label = label + " → " + subActivityNames.get(log.subActivityId());
+                  }
+                  return new Views.WorkLogView(
+                      log.id().toString(),
+                      log.userId().toString(),
+                      names.getOrDefault(log.userId(), "Former member"),
+                      log.subModuleId().toString(),
+                      log.subActivityId() == null ? null : log.subActivityId().toString(),
+                      log.stepEntryId() == null ? null : log.stepEntryId().toString(),
+                      log.stepEntryId() == null ? null : stepNames.get(log.stepEntryId()),
+                      label,
+                      iso(log.workDate()),
+                      log.hours(),
+                      log.summary(),
+                      log.blocker(),
+                      iso(log.createdAt()),
+                      iso(log.updatedAt()),
+                      log.userId().equals(actor.userId()));
+                })
+            .toList();
+
+    List<Views.LeaveView> leave =
+        data.work().leave().stream()
+            .map(
+                entry -> {
+                  boolean mine = actor.userId().equals(entry.userId());
+                  return new Views.LeaveView(
+                      entry.id().toString(),
+                      entry.userId() == null ? null : entry.userId().toString(),
+                      entry.isHoliday() ? "Holiday" : names.getOrDefault(entry.userId(), "Former member"),
+                      iso(entry.startDate()),
+                      iso(entry.endDate()),
+                      entry.type(),
+                      entry.halfDay(),
+                      manager || mine || entry.isHoliday() ? entry.note() : null,
+                      entry.createdBy(),
+                      mine);
+                })
+            .toList();
+
+    return new Views.WorkView(
+        new Views.WorkSettingsView(
+            settings.hoursRequired(),
+            settings.maxHoursPerDay(),
+            settings.editWindowDays(),
+            settings.quietAfterDays(),
+            settings.workingDays().stream().sorted().map(java.time.DayOfWeek::getValue).toList(),
+            settings.selfLeave(),
+            settings.leaveTypes()),
+        logs,
+        leave,
+        manager);
   }
 
   /**
@@ -379,7 +465,68 @@ public final class SnapshotProjection {
         run.map(
                 value ->
                     new Views.RunView(value.childReqId(), value.phases(), value.artifacts()))
-            .orElse(null));
+            .orElse(null),
+        processViews(module, subs, data, stepContext));
+  }
+
+  /** Every active stage on one sub-module, with the reader's right to mark each. */
+  private static List<Views.ProcessStepView> processViews(
+      Modules.SubModule module,
+      List<Modules.SubActivity> subs,
+      ProjectData data,
+      StepContext context) {
+
+    List<io.mtms.domain.model.Process.Stage> stages = data.process().activeStages();
+    if (stages.isEmpty()) {
+      return List.of();
+    }
+    java.time.LocalDate today = java.time.LocalDate.now();
+    boolean open = !module.isClosed();
+    boolean assigned = open && isAssigned(context.userId(), module, subs, data);
+    return stages.stream()
+        .map(
+            stage -> {
+              io.mtms.domain.model.Process.Progress progress =
+                  data.process().progressOf(module.projectId(), module.id(), stage.id());
+              boolean canMark =
+                  open
+                      && (context.manager()
+                          || (stage.roleId() != null
+                              ? context.roleIds().contains(stage.roleId())
+                              : context.updatesDeliverables() || assigned));
+              return new Views.ProcessStepView(
+                  stage.id().toString(),
+                  stage.name(),
+                  stage.description(),
+                  stage.roleId() == null ? null : stage.roleId().toString(),
+                  stage.roleId() == null ? null : context.roleNamesById().get(stage.roleId()),
+                  progress.status().wire(),
+                  progress.plannedDate() == null ? null : progress.plannedDate().toString(),
+                  progress.doneDate() == null ? null : progress.doneDate().toString(),
+                  progress.doneBy(),
+                  progress.note(),
+                  progress.updatedBy(),
+                  iso(progress.updatedAt()),
+                  progress.daysLate(today),
+                  canMark);
+            })
+        .toList();
+  }
+
+  /** Assigned on the sub-module, one of its sub-activities, or its module. */
+  private static boolean isAssigned(
+      UUID userId, Modules.SubModule module, List<Modules.SubActivity> subs, ProjectData data) {
+    Set<UUID> subIds =
+        subs.stream().map(Modules.SubActivity::id).collect(java.util.stream.Collectors.toSet());
+    UUID moduleId =
+        data.config().moduleNamed(module.moduleName()).map(Modules.Module::id).orElse(null);
+    return data.owners().stream()
+        .filter(owner -> owner.userId().equals(userId))
+        .anyMatch(
+            owner ->
+                (owner.scopeType() == Scope.SUB_MODULE && owner.scopeId().equals(module.id()))
+                    || (owner.scopeType() == Scope.SUB_ACTIVITY && subIds.contains(owner.scopeId()))
+                    || (owner.scopeType() == Scope.MODULE && owner.scopeId().equals(moduleId)));
   }
 
   private static String statusIn(List<Views.CellView> cells, String columnKey) {
@@ -585,7 +732,29 @@ public final class SnapshotProjection {
         data.config().owners(),
         data.config().linkTypes(),
         data.config().environments(),
-        DEFECT_PHASES);
+        DEFECT_PHASES,
+        processStageViews(data, access));
+  }
+
+  private static List<Views.ProcessStageView> processStageViews(ProjectData data, AccessData access) {
+    Map<UUID, String> names = new HashMap<>();
+    access.roles().forEach(role -> names.put(role.id(), role.name()));
+    return data.process().stages().stream()
+        .sorted(
+            java.util.Comparator.comparing(io.mtms.domain.model.Process.Stage::isArchived)
+                .thenComparingInt(io.mtms.domain.model.Process.Stage::orderIndex)
+                .thenComparing(io.mtms.domain.model.Process.Stage::name))
+        .map(
+            stage ->
+                new Views.ProcessStageView(
+                    stage.id().toString(),
+                    stage.name(),
+                    stage.description(),
+                    stage.roleId() == null ? null : stage.roleId().toString(),
+                    stage.roleId() == null ? null : names.get(stage.roleId()),
+                    stage.orderIndex(),
+                    stage.isArchived()))
+        .toList();
   }
 
   /**
@@ -1083,7 +1252,12 @@ public final class SnapshotProjection {
    *     builds the checklist, and every use of it is recorded as an override.
    */
   private record StepContext(
-      UUID userId, Set<UUID> roleIds, Map<UUID, String> roleNamesById, boolean mayOverride) {}
+      UUID userId,
+      Set<UUID> roleIds,
+      Map<UUID, String> roleNamesById,
+      boolean mayOverride,
+      boolean manager,
+      boolean updatesDeliverables) {}
 
   private static StepContext stepContext(Actor actor, AccessData access) {
     Set<UUID> roleIds =
@@ -1099,7 +1273,13 @@ public final class SnapshotProjection {
     Map<UUID, String> names = new LinkedHashMap<>();
     access.roles().forEach(role -> names.put(role.id(), role.name()));
 
-    return new StepContext(actor.userId(), roleIds, names, actor.can(PermissionKey.PROJECT_CONFIG));
+    return new StepContext(
+        actor.userId(),
+        roleIds,
+        names,
+        actor.can(PermissionKey.PROJECT_CONFIG),
+        actor.can(PermissionKey.ASSIGNMENT_MANAGE),
+        actor.can(PermissionKey.DELIVERABLE_UPDATE));
   }
 
   /**

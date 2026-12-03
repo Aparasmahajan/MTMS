@@ -74,4 +74,16 @@ public class InMemoryOwnerRepository implements OwnerRepository {
   public void delete(UUID ownerId) {
     db.owners.removeIf(owner -> owner.id().equals(ownerId));
   }
+
+  @Override
+  public boolean claimReminder(UUID ownerId, Reminder kind, java.time.LocalDate dueDate) {
+    boolean current =
+        db.owners.stream()
+            .anyMatch(owner -> owner.id().equals(ownerId) && dueDate.equals(owner.dueDate()));
+    if (!current) {
+      return false;
+    }
+    java.time.LocalDate previous = db.reminders.put(ownerId + ":" + kind, dueDate);
+    return !dueDate.equals(previous);
+  }
 }

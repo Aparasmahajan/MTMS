@@ -88,6 +88,41 @@ export interface SubModuleView {
   owners: OwnerGroupView[];
   threads: ThreadView[];
   last_run: RunView | null;
+  /** The project's process stages, in order, with where this sub-module stands on each. */
+  process?: ProcessStepView[];
+}
+
+export type ProcessStatus = 'not_started' | 'in_progress' | 'done' | 'skipped';
+
+/** One process stage on one sub-module. */
+export interface ProcessStepView {
+  stage_id: string;
+  name: string;
+  description?: string;
+  role_id?: string | null;
+  role_name?: string | null;
+  status: ProcessStatus;
+  planned_date?: string | null;
+  done_date?: string | null;
+  done_by?: string | null;
+  note?: string;
+  updated_by?: string | null;
+  updated_at?: string | null;
+  /** Done after the plan, or still open past it. Zero when on time or unplanned. */
+  days_late: number;
+  /** Whether the reader may change status, done date and note. Planning needs assignment.manage. */
+  can_mark: boolean;
+}
+
+/** A process stage as the project admin configures it. */
+export interface ProcessStageView {
+  id: string;
+  name: string;
+  description?: string;
+  role_id?: string | null;
+  role_name?: string | null;
+  order_index: number;
+  archived: boolean;
 }
 
 export interface AuditView {
@@ -312,7 +347,14 @@ export interface NotificationView {
    * `account` is the one addressed to the person who caused it rather than to somebody waiting
    * on them — it carries a single-use link the server can never show again.
    */
-  kind: 'mention' | 'step.blocked' | 'step.ready' | 'account';
+  kind:
+    | 'mention'
+    | 'step.blocked'
+    | 'step.ready'
+    | 'account'
+    | 'assignment'
+    | 'assignment.due'
+    | 'assignment.overdue';
   title: string;
   body: string;
   link: string;
@@ -495,6 +537,8 @@ export interface ConfigView {
   link_types: string[];
   environments: Environment[];
   phases: DefectPhase[];
+  /** Every process stage, archived ones last. */
+  process_stages?: ProcessStageView[];
 }
 
 /** Environment columns in matrix order, grouped under the deliverable they belong to. */
@@ -614,6 +658,69 @@ export interface Snapshot {
   step_timing: StepTimingView[];
   /** The reader's own assignments in this project, soonest due first. */
   my_work: AssignmentView[];
+  /** The work log, leave and the project's rules for both. */
+  work: WorkView;
+}
+
+// ---------------------------------------------------------------------------
+// Work log and leave
+// ---------------------------------------------------------------------------
+
+export interface WorkSettingsView {
+  hours_required: boolean;
+  max_hours_per_day: number;
+  /** Days after the work date an entry can still be changed by its author. */
+  edit_window_days: number;
+  /** Working days without an entry before an active assignment counts as quiet. */
+  quiet_after_days: number;
+  /** ISO day numbers, Monday = 1. */
+  working_days: number[];
+  /** Whether members may record their own leave. */
+  self_leave: boolean;
+  leave_types: string[];
+}
+
+export interface WorkLogView {
+  id: string;
+  user_id: string;
+  display_name: string;
+  sub_module_id: string;
+  sub_activity_id?: string | null;
+  step_entry_id?: string | null;
+  step_name?: string | null;
+  /** "SBC · 128_TGRP", or "SBC · 128_TGRP → part". */
+  label: string;
+  /** yyyy-mm-dd. */
+  work_date: string;
+  hours?: number | null;
+  summary: string;
+  blocker?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  mine: boolean;
+}
+
+export interface LeaveView {
+  id: string;
+  /** Absent for a holiday, which applies to everybody. */
+  user_id?: string | null;
+  display_name: string;
+  start_date: string;
+  end_date: string;
+  type: string;
+  half_day: boolean;
+  /** Only sent to the person on leave and to people who assign work. */
+  note?: string | null;
+  created_by: string;
+  mine: boolean;
+}
+
+export interface WorkView {
+  settings: WorkSettingsView;
+  logs: WorkLogView[];
+  leave: LeaveView[];
+  /** True when `logs` is everybody's; otherwise only the reader's own. */
+  sees_all_logs: boolean;
 }
 
 /**

@@ -1,6 +1,6 @@
 # MTMS — project-management additions: plan
 
-Status: **Phase 0 done (3 Dec 2026, uncommitted); Phases 1–4 not started.**
+Status: **Phases 0–2.5 committed (3 Dec 2026); Phases 3–4 not started.**
 
 ## Where the work happens
 
@@ -100,7 +100,47 @@ and `lib/shared/permissions.ts` together.
 both. The column is dropped in a later migration after its values have been shown to admins
 once, so nothing is lost silently.
 
-## Phase 2 — Daily work log, leave, schedule
+## Phase 2 — Daily work log, leave, schedule — DONE (uncommitted)
+
+Built as planned, with these specifics:
+
+- **V6** adds `work_settings` (one row per project, defaults until changed; leave types are kept
+  here as JSON rather than in `project_config_entries`), `work_logs`, `leave_entries`, and
+  `owners.reminded_due` / `reminded_overdue` for the reminder claim.
+- **Logging rule**: you can log on a sub-module if you are assigned to it, to one of its
+  sub-activities, or to its module, or if you hold `assignment.manage`. Entries are always your
+  own. Logging on a not-started assignment marks it active, which gives the schedule its actual
+  start.
+- **Editing**: the author can edit an entry within the window. A manager can remove any entry
+  but never rewrite one. Log entries stay out of the audit feed; leave and settings changes go
+  in it.
+- **Visibility**: managers see everyone's log, members see their own. Everyone sees leave, but a
+  leave note is shown only to the person on leave and to managers.
+- **Who changes what**: `assignment.manage` changes settings and leave types, records holidays
+  and records leave for others. Members can record their own leave while "self leave" is on.
+- **Reminders**: `ReminderJob` runs `ReminderUseCases.sendDue` daily at 08:00. "Due" means today
+  or the next working day, so Monday deadlines go out on Friday. "Overdue" is sent once. Each
+  reminder is claimed with a conditional UPDATE, so re-runs and multiple servers can't send it
+  twice. Config: `MTMS_REMINDERS_ZONE`, `MTMS_REMINDERS_CRON`, `MTMS_REMINDERS_ENABLED`.
+- **UI**:
+  - My work gets a Log button per row, plus "My log", "My leave" and an "on leave today" note.
+  - The sub-module page has a Log work form and a Timeline (work, checklist events and changes),
+    which replaces Change history.
+  - New **Schedule** tab: planned bar, actual line, log dots, leave hatching, and slipping, quiet
+    and at-risk flags, with filters.
+  - Configure has a Work log & leave panel (settings, leave types, everyone's leave and
+    holidays).
+  - The Team panel and grid show "away", and due dates count working days.
+  - Flags are computed on the client (`lib/shared/schedule.ts`), because they depend on today.
+- **Also fixed**: the frontend notification kinds lacked `assignment` from Phase 1.
+- **Verified**:
+  - backend tests: 260, including `WorkLogTest`;
+  - MySQL tests: 50, with V6 applied;
+  - `scripts/e2e-roles.js`: 372/372 against a real API, including the reminder job firing once
+    (with `MTMS_E2E_REMINDERS=1` and a fast cron);
+  - frontend: typecheck, vitest 45, build;
+  - server-rendered My work, Schedule, Configure and sub-module pages with live data.
+
 
 **Work log.** New table `work_logs`: date, hours (nullable), what was done, process step
 (optional link to a checklist entry), blocker (optional), user, sub-module or sub-activity.
@@ -132,6 +172,55 @@ strip, with flags: **slipping** (past due, not done), **quiet** (no entry for N 
 
 **Notifications.** Assigned to you; due tomorrow; overdue — the last two from a daily
 `@Scheduled` job.
+
+## Phase 2.5 — Process stages and sub-module editing — DONE (uncommitted)
+
+Asked for after Phase 2 ("minor issues"). What was built:
+
+- **Process stages** (V7: `process_stages`, `process_progress`). These are per-project milestones
+  that every sub-module has automatically.
+  - Each sub-module records, per stage: status (not started, in progress, done, skipped),
+    planned date, done date, done by, note, and days late.
+  - The migration seeds CR_AUTOMATION only, with these stages in order:
+    1. Requirement done by SME
+    2. Requirement clear to developer
+    3. Development started
+    4. CIQ generation done
+    5. Validation YAML
+    6. MOP generation
+    7. Execution YAML
+  - Other projects start with no stages.
+- **Who can do what with stages**:
+  - Add, rename, reorder, choose a team, or archive/restore a stage: `project.config`
+    (Configure → Process stages).
+  - Set a planned date: `assignment.manage`.
+  - Mark status, done date or note:
+    - managers can always;
+    - if the stage names a team, members of that team can;
+    - if it doesn't, people assigned to the sub-module or holding `deliverable.update` can.
+  - Signed-off sub-modules refuse changes.
+  - Every change is audited (label PROCESS), so it shows in the timeline.
+- **Sub-module page**:
+  - rename the sub-module (`module.edit`, name unique on its module);
+  - a Process panel;
+  - a deliverables editor: a status select per row, and rolled-up rows open to each
+    sub-activity's own select;
+  - "team & dates" per sub-activity, which assigns people with start and due dates.
+- **Timeline**:
+  - a "Now" summary on top (status, current stage, late stages, who is working, open defects,
+    blockers, last activity);
+  - each day collapsed to one line, opening to every event with time, who and detail;
+  - repeats merged (×N), filters by kind, and expand/collapse all.
+- **Schedule**: a list of process dates that are late or due in the next 14 days.
+- **Not changed**: the Drift page compares hashes across environments (code drift), not dates.
+  Date slippage lives on Schedule and on process stages.
+- **Verified**:
+  - backend tests: 272, including `ProcessStagesTest`;
+  - MySQL tests: 54, with V7 applied;
+  - e2e: 501/501;
+  - frontend: vitest 52, typecheck, build;
+  - the 2 Dec production dump migrated V4→V7 with the CR_AUTOMATION seed correct, and the real
+    snapshot and pages render.
 
 ## Phase 3 — Tickets (discussions become trackable; Defects merged)
 

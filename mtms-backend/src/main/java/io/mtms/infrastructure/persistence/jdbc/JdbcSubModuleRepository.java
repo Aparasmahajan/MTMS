@@ -129,10 +129,12 @@ public class JdbcSubModuleRepository implements SubModuleRepository {
     jdbc.update(
         """
         UPDATE sub_modules
-           SET module_id = ?, owner = ?, fni_target_date = ?, fni_closed_at = ?, fni_closed_by = ?
+           SET module_id = ?, name = ?, owner = ?, fni_target_date = ?, fni_closed_at = ?,
+               fni_closed_by = ?
          WHERE id = ?
         """,
         moduleIdFor(module.projectId(), module.moduleName()),
+        module.name(),
         module.owner(), Sql.date(module.fniTargetDate()), Sql.timestamp(module.fniClosedAt()),
         module.fniClosedBy(), module.id());
   }

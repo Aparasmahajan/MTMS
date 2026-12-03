@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, PageTitle } from '@/components/primitives';
 import { AssignmentsGrid } from '@/components/config/AssignmentsGrid';
+import { WorkSettingsPanel } from '@/components/work/WorkSettingsPanel';
+import { ProcessStagesPanel } from '@/components/config/ProcessStagesPanel';
 import { StepsPanel } from '@/components/config/StepsPanel';
 import { WordingPanel } from '@/components/config/WordingPanel';
 import { send } from '@/lib/client/api';
@@ -946,7 +948,15 @@ export default function ConfigurePage() {
         <StepsPanel />
 
         <div style={{ gridColumn: '1 / -1' }}>
+          <ProcessStagesPanel />
+        </div>
+
+        <div style={{ gridColumn: '1 / -1' }}>
           <AssignmentsGrid />
+        </div>
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          <WorkSettingsPanel />
         </div>
 
         <div style={{ gridColumn: '1 / -1' }}>

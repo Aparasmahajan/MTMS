@@ -141,10 +141,31 @@ public class SubModuleUseCases {
   @Transactional
   public void setFields(Actor actor, UUID subModuleId, String owner, boolean ownerPresent,
       String fniTargetDate, boolean datePresent, String moduleName, boolean modulePresent) {
+    setFields(actor, subModuleId, owner, ownerPresent, fniTargetDate, datePresent, moduleName,
+        modulePresent, null);
+  }
+
+  /** @param name a new name for the sub-module; null leaves it. */
+  @Transactional
+  public void setFields(Actor actor, UUID subModuleId, String owner, boolean ownerPresent,
+      String fniTargetDate, boolean datePresent, String moduleName, boolean modulePresent,
+      String name) {
 
     UUID projectId = actor.projectId();
     Modules.SubModule module = requireSubModule(projectId, subModuleId);
     Modules.SubModule updated = module;
+    boolean renamed = false;
+
+    if (name != null) {
+      Modules.SubModule withName = withName(actor, updated, name);
+      if (!withName.name().equals(module.name())) {
+        renamed = true;
+        support.record(
+            actor, projectId, Audit.Scope.MODULE, "MODULE",
+            "renamed — " + module.name() + " → " + withName.name(), module.id(), null);
+      }
+      updated = withName;
+    }
 
     if (modulePresent) {
       updated = withModule(actor, updated, moduleName);
@@ -176,10 +197,36 @@ public class SubModuleUseCases {
           module.id(), null);
     }
 
-    if (ownerPresent || datePresent || modulePresent) {
+    if (ownerPresent || datePresent || modulePresent || renamed) {
       modules.update(updated);
       support.bump(projectId);
     }
+  }
+
+  /** Renames a sub-module. Its identity (module, name) stays unique within the project. */
+  private Modules.SubModule withName(Actor actor, Modules.SubModule module, String name) {
+    actor.require(PermissionKey.MODULE_EDIT);
+    String next = name.trim().replaceAll("\\s+", " ");
+    if (next.isEmpty()) {
+      throw ServiceException.validation("A sub-module needs a name.");
+    }
+    if (next.length() > 240) {
+      throw ServiceException.validation("Keep the name under 240 characters.");
+    }
+    if (next.equals(module.name())) {
+      return module;
+    }
+    boolean taken =
+        modules.existsByIdentity(module.projectId(), module.moduleName(), next)
+            && !next.equalsIgnoreCase(module.name());
+    if (taken) {
+      throw ServiceException.conflict(
+          "This project already tracks " + module.moduleName() + " · " + next + ".");
+    }
+    return new Modules.SubModule(
+        module.id(), module.projectId(), module.moduleName(), next, module.libraryEntryId(),
+        module.owner(), module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
+        module.createdAt());
   }
 
   /**

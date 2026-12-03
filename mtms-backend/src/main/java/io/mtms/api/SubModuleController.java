@@ -77,7 +77,8 @@ public class SubModuleController {
         modulePresent && !body.get("module_name").isNull()
             ? body.get("module_name").asText()
             : null,
-        modulePresent);
+        modulePresent,
+        body.hasNonNull("name") ? body.get("name").asText() : null);
 
     return ApiResponse.ok(snapshots.of(actor));
   }

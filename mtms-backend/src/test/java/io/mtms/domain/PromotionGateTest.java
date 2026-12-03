@@ -52,7 +52,8 @@ class PromotionGateTest {
         List.of(),
         List.of(),
         List.of(),
-        null);
+        null,
+        List.of());
   }
 
   private static DriftViews.DriftRowView row(Drift.Verdict verdict) {

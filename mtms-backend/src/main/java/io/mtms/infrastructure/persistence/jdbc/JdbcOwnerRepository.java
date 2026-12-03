@@ -99,6 +99,19 @@ public class JdbcOwnerRepository implements OwnerRepository {
   }
 
   @Override
+  public boolean claimReminder(UUID ownerId, Reminder kind, java.time.LocalDate dueDate) {
+    String column = kind == Reminder.DUE ? "reminded_due" : "reminded_overdue";
+    return jdbc.update(
+            "UPDATE owners SET " + column + " = ? WHERE id = ? AND due_date = ?"
+                + " AND (" + column + " IS NULL OR " + column + " <> ?)",
+            Sql.date(dueDate),
+            ownerId,
+            Sql.date(dueDate),
+            Sql.date(dueDate))
+        == 1;
+  }
+
+  @Override
   public void delete(UUID ownerId) {
     jdbc.update("DELETE FROM owners WHERE id = ?", ownerId);
   }

@@ -36,6 +36,21 @@ public interface OwnerRepository {
 
   void delete(UUID ownerId);
 
+  /** Which due-date reminder: the day before (or the day of), or once it has passed. */
+  enum Reminder {
+    DUE,
+    OVERDUE
+  }
+
+  /**
+   * Claims the right to send one reminder for this row's current due date.
+   *
+   * <p>True exactly once per (row, kind, due date): the claim is a conditional write, so two
+   * servers running the daily job at the same moment cannot both send it, and moving the due
+   * date arms it again.
+   */
+  boolean claimReminder(UUID ownerId, Reminder kind, java.time.LocalDate dueDate);
+
   /** Every owner row on one thing. Used when the thing itself is being removed. */
   List<Owners.Owner> findByScope(UUID projectId, Scope scopeType, UUID scopeId);
 }

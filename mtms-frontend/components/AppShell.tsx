@@ -31,6 +31,7 @@ function tabsFor(
   return [
     { label: 'Dashboard', href: '/', match: '/' },
     { label: 'My work', href: '/my-work', match: '/my-work', badge: overdue },
+    { label: 'Schedule', href: '/schedule', match: '/schedule' },
     { label: 'Defects', href: '/defects', match: '/defects' },
     { label: 'Matrix', href: '/matrix', match: '/matrix' },
     { label: 'Pipeline', href: '/pipeline', match: '/pipeline' },

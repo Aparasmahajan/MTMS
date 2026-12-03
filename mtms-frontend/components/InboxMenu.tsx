@@ -25,6 +25,9 @@ const KIND_MARK: Record<NotificationView['kind'], string> = {
   'step.ready': '●',
   // Not ⚿, which the app's fonts and most system ones lack — it drew as an empty box.
   account: '✉',
+  assignment: '+',
+  'assignment.due': '◷',
+  'assignment.overdue': '!',
 };
 
 export function InboxMenu() {

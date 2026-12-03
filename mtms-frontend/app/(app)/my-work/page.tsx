@@ -8,11 +8,19 @@ import { send } from '@/lib/client/api';
 import {
   STATUS_LABEL,
   STATUSES,
-  dueLine,
+  addDays,
+  leaveOn,
+  today,
   urgencyColor,
   urgencyOf,
+  workingDueLine,
+  workOf,
   type Urgency,
 } from '@/lib/shared/schedule';
+import { LeavePanel } from '@/components/work/LeavePanel';
+import { LogWorkForm } from '@/components/work/LogWorkForm';
+import { WorkLogList } from '@/components/work/WorkLogList';
+import { loggableSubModules, type LoggableSubModule } from '@/components/work/loggable';
 import type { AssignmentStatus, AssignmentView, Snapshot } from '@/lib/shared/views';
 
 /**
@@ -36,9 +44,27 @@ function hrefOf(item: AssignmentView): string {
 }
 
 export default function MyWorkPage() {
-  const { snapshot, apply } = useTracker();
+  const { snapshot, apply, can } = useTracker();
   const [showDone, setShowDone] = useState(false);
+  const [logging, setLogging] = useState('');
   const items = snapshot.my_work ?? [];
+  const work = workOf(snapshot);
+  const me = snapshot.me.user_id;
+  const options = useMemo(
+    () => loggableSubModules(snapshot, can('assignment.manage')),
+    [snapshot, can],
+  );
+  const myLogs = work.logs.filter((log) => log.mine && log.work_date >= addDays(today(), -14));
+  const away = leaveOn(me, today(), work.leave);
+
+  /** The sub-modules one item can be logged against: itself, or every sub-module of its module. */
+  function optionsFor(item: AssignmentView): LoggableSubModule[] {
+    if (item.scope_type === 'module') {
+      return options.filter((option) => option.label.startsWith(`${item.module_name} · `));
+    }
+    const id = item.sub_module_id ?? item.scope_id;
+    return options.filter((option) => option.id === id);
+  }
 
   const grouped = useMemo(() => {
     const byUrgency = new Map<Urgency, AssignmentView[]>();
@@ -68,6 +94,13 @@ export default function MyWorkPage() {
         }
       />
 
+      {away ? (
+        <div style={{ marginBottom: 'var(--space-4)', fontSize: 13, color: 'var(--color-warning)' }}>
+          You are on {away.user_id ? away.type.toLowerCase() : `a holiday (${away.type})`} today
+          {away.half_day ? ' for half the day' : ''}. Nothing is expected of you.
+        </div>
+      ) : null}
+
       {items.length === 0 ? (
         <Blueprint>
           <EmptyRow>
@@ -89,7 +122,22 @@ export default function MyWorkPage() {
             </SectionHeading>
             <Blueprint padded={false}>
               {rows.map((item) => (
-                <WorkRow key={item.owner_id} item={item} onStatus={(status) => setStatus(item, status)} />
+                <WorkRow
+                  key={item.owner_id}
+                  item={item}
+                  dueText={workingDueLine(item.due_date, me, work)}
+                  onStatus={(status) => setStatus(item, status)}
+                  logging={logging === item.owner_id}
+                  canLog={optionsFor(item).length > 0}
+                  onToggleLog={() => setLogging(logging === item.owner_id ? '' : item.owner_id)}
+                  form={
+                    <LogWorkForm
+                      options={optionsFor(item)}
+                      onDone={() => setLogging('')}
+                      compact
+                    />
+                  }
+                />
               ))}
             </Blueprint>
           </section>
@@ -110,33 +158,75 @@ export default function MyWorkPage() {
           {showDone ? (
             <Blueprint padded={false}>
               {done.map((item) => (
-                <WorkRow key={item.owner_id} item={item} onStatus={(status) => setStatus(item, status)} />
+                <WorkRow
+                  key={item.owner_id}
+                  item={item}
+                  dueText="done"
+                  onStatus={(status) => setStatus(item, status)}
+                  logging={false}
+                  canLog={false}
+                  onToggleLog={() => undefined}
+                  form={null}
+                />
               ))}
             </Blueprint>
           ) : null}
         </section>
       ) : null}
+
+      <section>
+        <SectionHeading>My log · last 14 days</SectionHeading>
+        <Blueprint padded={false}>
+          {options.length > 0 ? (
+            <div style={{ padding: 'var(--space-3) var(--space-4)', borderBottom: '1px solid var(--color-divider)' }}>
+              <LogWorkForm options={options} />
+            </div>
+          ) : null}
+          <WorkLogList
+            logs={myLogs}
+            options={options}
+            empty="Nothing logged in the last two weeks. Use Log on any assignment above, or the form here."
+          />
+        </Blueprint>
+      </section>
+
+      <section>
+        <SectionHeading>My leave &amp; holidays</SectionHeading>
+        <Blueprint padded={false}>
+          <LeavePanel mode="mine" />
+        </Blueprint>
+      </section>
     </>
   );
 }
 
 function WorkRow({
   item,
+  dueText,
   onStatus,
+  logging,
+  canLog,
+  onToggleLog,
+  form,
 }: {
   item: AssignmentView;
+  dueText: string;
   onStatus: (status: AssignmentStatus) => void;
+  logging: boolean;
+  canLog: boolean;
+  onToggleLog: () => void;
+  form: React.ReactNode;
 }) {
   const urgency = urgencyOf(item);
   return (
+    <div style={{ borderBottom: '1px solid var(--color-divider)' }}>
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'minmax(0, 2.4fr) 120px 200px 130px 120px',
+        gridTemplateColumns: 'minmax(0, 2.4fr) 120px 200px 130px 120px 50px',
         gap: 'var(--space-3)',
         alignItems: 'center',
         padding: 'var(--space-3) var(--space-4)',
-        borderBottom: '1px solid var(--color-divider)',
         fontSize: 13,
       }}
     >
@@ -156,7 +246,7 @@ function WorkRow({
       <span style={{ fontSize: 12, color: 'var(--color-neutral-700)' }}>
         {item.planned_start ?? '—'} → {item.due_date ?? '—'}
         <span style={{ display: 'block', color: urgencyColor(urgency), fontWeight: urgency === 'overdue' ? 600 : 400 }}>
-          {item.status === 'done' ? `finished ${item.finished_at?.slice(0, 10) ?? ''}` : dueLine(item.due_date)}
+          {item.status === 'done' ? `finished ${item.finished_at?.slice(0, 10) ?? ''}` : dueText}
         </span>
       </span>
       <div style={{ display: 'grid', gap: 4 }}>
@@ -176,6 +266,15 @@ function WorkRow({
           </option>
         ))}
       </select>
+      {canLog ? (
+        <button type="button" className="btn btn-secondary" onClick={onToggleLog} style={{ padding: '2px 8px', fontSize: 12 }}>
+          {logging ? 'Close' : 'Log'}
+        </button>
+      ) : (
+        <span />
+      )}
+    </div>
+    {logging ? <div style={{ padding: '0 var(--space-4) var(--space-3)' }}>{form}</div> : null}
     </div>
   );
 }
