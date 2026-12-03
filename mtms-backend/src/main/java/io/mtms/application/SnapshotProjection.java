@@ -872,6 +872,20 @@ public final class SnapshotProjection {
               Tenancy.User user = userById.get(membership.userId());
               boolean orgWide = membership.projectId() == null;
               boolean self = membership.userId().equals(actor.userId());
+              // Same rule as AccessUseCases.requireNotOutrankedOnProject, so the control is
+              // disabled exactly when the server would refuse it.
+              boolean outranked =
+                  !actor.isSuperAdmin()
+                      && !self
+                      && user != null
+                      && (user.isSuperAdmin()
+                          || access.memberships().stream()
+                              .filter(m -> m.userId().equals(user.id()))
+                              .filter(m -> m.projectId() == null || m.projectId().equals(projectId))
+                              .map(m -> roleById.get(m.roleId()))
+                              .filter(java.util.Objects::nonNull)
+                              .flatMap(role -> role.permissions().stream())
+                              .anyMatch(key -> !actor.permissions().contains(key)));
 
               return new Views.MemberView(
                   membership.id().toString(),
@@ -884,13 +898,18 @@ public final class SnapshotProjection {
                       .orElse("—"),
                   orgWide,
                   user == null ? "unknown" : user.status().name().toLowerCase(),
-                  !orgWide && !self,
+                  !orgWide && !self && !outranked,
                   orgWide
                       // Names where, now that there is a where. It used to say "change it on
                       // the Access screen" on the Access screen, which is the shape of message
                       // that teaches people the app does not know what it is talking about.
                       ? "Organisation-wide access — change it in the organisation table below"
-                      : self ? "You cannot change your own access" : "");
+                      : self
+                          ? "You cannot change your own access"
+                          : outranked
+                              ? user.displayName()
+                                  + " holds permissions on this project that you do not"
+                              : "");
             })
         .sorted(Comparator.comparing(Views.MemberView::displayName))
         .toList();

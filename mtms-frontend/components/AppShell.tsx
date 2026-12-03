@@ -39,7 +39,7 @@ function tabsFor(snapshot: Snapshot): { label: string; href: string; match: stri
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { snapshot, pending, error, clearError, notice, setNotice, apply, can, signOut, isDemo, switchRole } =
+  const { snapshot, pending, error, clearError, notice, setNotice, apply, can, signOut } =
     useTracker();
   const pathname = usePathname();
   const router = useRouter();
@@ -296,46 +296,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span aria-live="polite" style={{ minWidth: 44, textAlign: 'right', fontSize: 12 }}>
             {pending ? 'saving…' : ''}
           </span>
-          {isDemo ? (
-            // The demo has no session, so the slot the signed-in user occupies becomes
-            // the thing worth showing a client: the same screens as a different role,
-            // with the controls disabling themselves and saying why.
-            <>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 12 }}>
-                <span style={{ color: 'var(--color-neutral-600)' }}>Viewing as</span>
-                <select
-                  className="input"
-                  style={{ width: 140, padding: '2px 6px', fontSize: 13 }}
-                  value={snapshot.roles.find((role) => snapshot.me.role_names.includes(role.name))?.id ?? ''}
-                  onChange={(event) => switchRole(event.target.value)}
-                >
-                  {snapshot.roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                onClick={signOut}
-                title="Put the demo back to its starting data"
-                style={{
-                  border: 0,
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  fontFamily: 'var(--font-heading)',
-                  fontSize: 13,
-                  letterSpacing: '.08em',
-                  textTransform: 'uppercase',
-                  color: 'var(--color-neutral-600)',
-                }}
-              >
-                Reset
-              </button>
-            </>
-          ) : (
-            <>
+          <>
               {/*
                 In the header rather than on a screen of its own. A notification people have to
                 navigate to is one they see on Friday, and two of the three kinds exist because
@@ -371,24 +332,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 Sign out
               </button>
-            </>
-          )}
+          </>
         </div>
-
-        {isDemo ? (
-          <div
-            style={{
-              flexBasis: '100%',
-              padding: 'var(--space-1) 0 var(--space-2)',
-              fontSize: 12,
-              color: 'var(--color-neutral-600)',
-              textWrap: 'pretty',
-            }}
-          >
-            Demo — everything is editable and every number is derived by the real rules, but
-            nothing is saved. Reload to start over.
-          </div>
-        ) : null}
       </header>
 
       {error || notice ? (

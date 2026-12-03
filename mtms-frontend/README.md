@@ -33,10 +33,6 @@ separate program making its own outbound request. The session cookies are attach
 Forgetting this does not fail loudly; the service simply answers 401 and every page bounces
 to the login screen for no visible reason.
 
-**The demo runtime is gone.** It lives in `../mtms-static` now. `isDemo` is still on the
-tracker context and always false, because several screens branch on it — that keeps those
-screens compiling unchanged against both this provider and the static one.
-
 ## What is not here
 
 `lib/server`, `app/api` and the Java module. This repository has no server-side rules and no

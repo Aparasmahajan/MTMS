@@ -137,7 +137,47 @@ public class AccessUseCases {
     if (membership.userId().equals(actor.userId())) {
       throw ServiceException.forbidden("You cannot change your own access.");
     }
+    requireNotOutrankedOnProject(actor, userOf(actor, membership.userId()));
     return membership;
+  }
+
+  /**
+   * The project-screen version of {@link #requireNotOutranked}.
+   *
+   * <p>Compares what both people may do on this project: their organisation-wide grants plus
+   * their grants here. Without it, anyone holding {@code project.members.manage} could remove,
+   * or demote, a project member with more access than they have.
+   */
+  private void requireNotOutrankedOnProject(Actor actor, Tenancy.User target) {
+    if (actor.isSuperAdmin()) {
+      return;
+    }
+    if (target.isSuperAdmin()) {
+      throw ServiceException.forbidden(
+          target.displayName()
+              + " is a platform super administrator. Only another super administrator can"
+              + " change their access.");
+    }
+    if (!actor.permissions().containsAll(projectPermissionsOf(actor, target.id()))) {
+      throw ServiceException.forbidden(
+          target.displayName()
+              + " holds permissions on this project that you do not, so you cannot change"
+              + " their access.");
+    }
+  }
+
+  /** What a user may do on the open project: organisation-wide grants plus grants on it. */
+  private Set<PermissionKey> projectPermissionsOf(Actor actor, UUID userId) {
+    Set<PermissionKey> held = EnumSet.noneOf(PermissionKey.class);
+    access.membershipsOf(userId).stream()
+        .filter(membership -> membership.tenantId().equals(actor.tenantId()))
+        .filter(
+            membership ->
+                membership.projectId() == null || membership.projectId().equals(actor.projectId()))
+        .map(membership -> access.role(actor.tenantId(), membership.roleId()))
+        .flatMap(Optional::stream)
+        .forEach(role -> held.addAll(role.permissions()));
+    return held;
   }
 
 
