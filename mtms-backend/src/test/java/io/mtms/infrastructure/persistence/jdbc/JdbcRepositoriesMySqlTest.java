@@ -2,6 +2,7 @@ package io.mtms.infrastructure.persistence.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -760,6 +761,43 @@ class JdbcRepositoriesMySqlTest {
 
       assertTrue(ownerRows.load(mine).isEmpty());
       assertEquals(1, ownerRows.load(theirs).size());
+    }
+
+    @Test
+    @DisplayName("dates, status, stamps and cascade survive a round trip")
+    void assignmentFields() {
+      UUID project = newProject();
+      UUID scope = UUID.randomUUID();
+      java.time.LocalDate start = java.time.LocalDate.of(2027, 1, 4);
+      java.time.LocalDate due = java.time.LocalDate.of(2027, 1, 15);
+      Owners.Owner row =
+          new Owners.Owner(UUID.randomUUID(), project, Scope.MODULE, scope, roleNamed("Dev"),
+              person("Bhavnish"), NOW, start, due, Owners.Status.NOT_STARTED, null, null, true);
+      ownerRows.insert(row);
+
+      Owners.Owner read = ownerRows.find(project, row.id()).orElseThrow();
+      assertEquals(start, read.plannedStart());
+      assertEquals(due, read.dueDate());
+      assertEquals(Owners.Status.NOT_STARTED, read.status());
+      assertTrue(read.cascadeDown());
+
+      ownerRows.update(read.withStatus(Owners.Status.DONE, NOW).withDates(null, due));
+      Owners.Owner done = ownerRows.find(project, row.id()).orElseThrow();
+      assertEquals(Owners.Status.DONE, done.status());
+      assertNull(done.plannedStart());
+      assertEquals(NOW, done.startedAt());
+      assertEquals(NOW, done.finishedAt());
+    }
+
+    @Test
+    @DisplayName("the schema refuses a due date before the planned start")
+    void dateOrderConstraint() {
+      UUID project = newProject();
+      Owners.Owner row =
+          new Owners.Owner(UUID.randomUUID(), project, Scope.MODULE, UUID.randomUUID(), null,
+              person("Bhavnish"), NOW, java.time.LocalDate.of(2027, 2, 1),
+              java.time.LocalDate.of(2027, 1, 1), Owners.Status.NOT_STARTED, null, null, false);
+      assertThrows(Exception.class, () -> ownerRows.insert(row));
     }
   }
 

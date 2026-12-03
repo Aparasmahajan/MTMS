@@ -21,7 +21,7 @@ const MEMBER_PASSWORD = `e2e-${RUN}-password`;
 // The seeded roles, as Permissions.SEEDED_ROLES defines them. Admin is the account running this.
 const ALL = [
   'project.view', 'project.create', 'project.members.manage', 'project.config',
-  'module.create', 'module.edit', 'module.clone', 'deliverable.update',
+  'module.create', 'module.edit', 'module.clone', 'deliverable.update', 'assignment.manage',
   'prod.confirm', 'fni.date', 'fni.signoff',
   'defect.create', 'defect.transition', 'defect.assign',
   'admin.users.manage', 'admin.roles.manage', 'admin.audit.view',
@@ -30,7 +30,7 @@ const ROLES = {
   subadmin: ALL.filter((k) => k !== 'project.create' && k !== 'admin.roles.manage'),
   release: [
     'project.view', 'module.create', 'module.edit', 'module.clone', 'deliverable.update',
-    'prod.confirm', 'fni.date', 'fni.signoff', 'defect.create', 'defect.transition',
+    'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff', 'defect.create', 'defect.transition',
     'defect.assign', 'admin.audit.view',
   ],
   devops: ['project.view', 'deliverable.update', 'prod.confirm', 'defect.create', 'defect.transition'],
@@ -88,6 +88,9 @@ class Session {
 }
 
 const subModuleNamed = (s, name) => s.sub_modules.find((m) => m.name === name);
+/** One person's assignment row on a sub-module, for one team (null = overall). */
+const assignment = (sm, roleId, userId) =>
+  sm?.owners.find((g) => (g.role_id ?? null) === roleId)?.people.find((p) => p.user_id === userId);
 const cell = (sm, key) => sm?.cells.find((c) => c.column_key === key)?.status ?? '';
 const stageCount = (s) => s.config.stages.length;
 
@@ -123,6 +126,7 @@ async function main() {
   await admin.ok('sign in', '/api/v1/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
   let s = await admin.snap();
   const projectId = s.project.id;
+  const adminUserId = s.me.user_id;
 
   // --- A project worth editing --------------------------------------------------------------
   const MODULE = `E2E${RUN.toUpperCase()}`;
@@ -161,7 +165,7 @@ async function main() {
     const person = new Session(key);
     await person.ok('accept invitation', '/api/v1/auth/accept-invite', 'POST', { token, password: MEMBER_PASSWORD });
     await person.ok('open project', '/api/v1/projects/select', 'POST', { project_id: projectId });
-    people[key] = { session: person, roleId: role.id, permissions };
+    people[key] = { session: person, roleId: role.id, permissions, userId: (await person.snap()).me.user_id };
 
     const mine = await person.snap();
     const held = [...mine.me.permissions].sort();
@@ -173,7 +177,7 @@ async function main() {
   }
 
   // --- The matrix of edits --------------------------------------------------------------------
-  for (const [key, { session, roleId, permissions }] of Object.entries(people)) {
+  for (const [key, { session, roleId, permissions, userId }] of Object.entries(people)) {
     const can = (p) => permissions.includes(p);
     const SM = `SM-${key}-${RUN}`;
     await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: SM });
@@ -199,6 +203,49 @@ async function main() {
     await trial(session, key, 'set the target date', can('fni.date'),
       (p) => p.raw(`/api/v1/sub-modules/${id}`, 'PATCH', { fni_target_date: date }),
       async () => subModuleNamed(await admin.snap(), SM).fni_target_date === date);
+
+    // Assignments: adding people and setting dates need assignment.manage; the person assigned
+    // may always move their own status, and nobody else's without the permission.
+    await trial(session, key, 'assign people', can('assignment.manage'),
+      (p) => p.raw('/api/v1/owners', 'POST', {
+        scope_type: 'sub_module', scope_id: id, role_id: roleId, user_id: userId, due_date: '2027-01-10',
+      }),
+      async () => !!assignment(subModuleNamed(await admin.snap(), SM), roleId, userId));
+    if (!assignment(subModuleNamed(await admin.snap(), SM), roleId, userId)) {
+      await admin.ok('assign', '/api/v1/owners', 'POST', {
+        scope_type: 'sub_module', scope_id: id, role_id: roleId, user_id: userId, due_date: '2027-01-10',
+      });
+    }
+    await admin.ok('assign admin', '/api/v1/owners', 'POST', {
+      scope_type: 'sub_module', scope_id: id, role_id: null, user_id: adminUserId,
+    });
+    const mineRow = assignment(subModuleNamed(await admin.snap(), SM), roleId, userId);
+    const adminRow = assignment(subModuleNamed(await admin.snap(), SM), null, adminUserId);
+    {
+      const work = (await session.snap()).my_work.find((w) => w.owner_id === mineRow.owner_id);
+      check(`${key} · assignment shows in their My work`, work && work.due_date === '2027-01-10' && work.team.length > 0,
+        `got ${JSON.stringify(work)}`);
+    }
+    await trial(session, key, 'move their own status', true,
+      (p) => p.raw(`/api/v1/owners/${mineRow.owner_id}`, 'PATCH', { status: 'active' }),
+      async () => assignment(subModuleNamed(await admin.snap(), SM), roleId, userId).status === 'active');
+    {
+      const row = assignment(subModuleNamed(await admin.snap(), SM), roleId, userId);
+      check(`${key} · starting stamps started_at`, !!row.started_at && !row.finished_at, JSON.stringify(row));
+    }
+    await trial(session, key, 'move their own due date', can('assignment.manage'),
+      (p) => p.raw(`/api/v1/owners/${mineRow.owner_id}`, 'PATCH', { due_date: '2027-02-01' }),
+      async () => assignment(subModuleNamed(await admin.snap(), SM), roleId, userId).due_date === '2027-02-01');
+    await trial(session, key, "move somebody else's status", can('assignment.manage'),
+      (p) => p.raw(`/api/v1/owners/${adminRow.owner_id}`, 'PATCH', { status: 'done' }),
+      async () => assignment(subModuleNamed(await admin.snap(), SM), null, adminUserId).status === 'done');
+    await trial(session, key, 'unassign somebody', can('assignment.manage'),
+      (p) => p.raw(`/api/v1/owners/${adminRow.owner_id}`, 'DELETE'),
+      async () => !assignment(subModuleNamed(await admin.snap(), SM), null, adminUserId));
+    {
+      const r = await admin.raw(`/api/v1/owners/${mineRow.owner_id}`, 'PATCH', { planned_start: '2027-03-01' });
+      check(`${key} · a start after the due date is refused`, r.status === 422, `got ${r.status}`);
+    }
 
     // Sub-activities: module.edit.
     await trial(session, key, 'add a sub-activity', can('module.edit'),
@@ -284,6 +331,22 @@ async function main() {
     await trial(session, key, 'log a defect', can('defect.create'),
       (p) => p.raw('/api/v1/defects', 'POST', { sub_module_id: id, phase: 'Staging test', severity: 'Low', description: DESC }),
       async () => (await admin.snap()).defects.some((d) => d.description === DESC));
+  }
+
+  // --- Cascade: a module assignment reaches sub-modules created afterwards ---------------------
+  {
+    const moduleId = (await admin.snap()).config.modules.find((m) => m.name === MODULE).id;
+    await admin.ok('assign on module', '/api/v1/owners', 'POST', {
+      scope_type: 'module', scope_id: moduleId, role_id: people.dev.roleId, user_id: people.dev.userId,
+      due_date: '2027-04-30', cascade: true,
+    });
+    const LATE = `LATE-${RUN}`;
+    await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: LATE });
+    const copied = assignment(subModuleNamed(await admin.snap(), LATE), people.dev.roleId, people.dev.userId);
+    check('cascade · a new sub-module gets the module assignment', copied && copied.due_date === '2027-04-30',
+      JSON.stringify(copied));
+    const earlier = assignment(subModuleNamed(await admin.snap(), `SM-dev-${RUN}`), people.dev.roleId, people.dev.userId);
+    check('cascade · an existing sub-module keeps its own row', !!earlier, 'missing');
   }
 
   const failed = results.filter((r) => !r.ok);

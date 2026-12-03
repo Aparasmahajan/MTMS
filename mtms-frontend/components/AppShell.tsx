@@ -9,6 +9,7 @@ import type { Snapshot } from '@/lib/shared/views';
 import { useTracker } from './TrackerProvider';
 import { InboxMenu } from './InboxMenu';
 import { ErrorBanner, Notice } from './primitives';
+import { urgencyOf } from '@/lib/shared/schedule';
 
 /**
  * A single sticky header that wraps to a second line when the tabs do not fit.
@@ -19,10 +20,17 @@ import { ErrorBanner, Notice } from './primitives';
  * session, so its slot here is the signed-in user and a way out.
  */
 
-function tabsFor(snapshot: Snapshot): { label: string; href: string; match: string }[] {
+function tabsFor(
+  snapshot: Snapshot,
+): { label: string; href: string; match: string; badge?: number }[] {
   const firstSubModule = snapshot.sub_modules[0];
+  // Overdue only: a count of everything open would never be zero and stop being read.
+  const overdue = (snapshot.my_work ?? []).filter(
+    (item) => urgencyOf(item) === 'overdue',
+  ).length;
   return [
     { label: 'Dashboard', href: '/', match: '/' },
+    { label: 'My work', href: '/my-work', match: '/my-work', badge: overdue },
     { label: 'Defects', href: '/defects', match: '/defects' },
     { label: 'Matrix', href: '/matrix', match: '/matrix' },
     { label: 'Pipeline', href: '/pipeline', match: '/pipeline' },
@@ -263,6 +271,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }}
               >
                 {tab.label}
+                {tab.badge ? (
+                  <span
+                    title={`${tab.badge} overdue`}
+                    style={{
+                      marginLeft: 6,
+                      minWidth: 18,
+                      padding: '0 5px',
+                      fontSize: 11,
+                      lineHeight: '18px',
+                      textAlign: 'center',
+                      fontFamily: 'var(--font-body)',
+                      background: 'var(--color-danger)',
+                      color: 'var(--color-bg)',
+                    }}
+                  >
+                    {tab.badge}
+                  </span>
+                ) : null}
                 {active ? (
                   <span
                     style={{

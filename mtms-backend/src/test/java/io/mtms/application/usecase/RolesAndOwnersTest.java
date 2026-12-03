@@ -57,6 +57,7 @@ class RolesAndOwnersTest {
 
   private UUID projectId;
   private UUID subModuleId;
+  private InMemoryProjectRepository projects;
   private UUID adminRoleId;
   private UUID qaRoleId;
 
@@ -67,7 +68,7 @@ class RolesAndOwnersTest {
     ownerRows = new InMemoryOwnerRepository(db);
     subModules = new InMemorySubModuleRepository(db);
 
-    InMemoryProjectRepository projects =
+    projects =
         new InMemoryProjectRepository(
             db,
             new InMemoryStepRepository(db),
@@ -92,7 +93,15 @@ class RolesAndOwnersTest {
             new NotificationUseCases(
                 new InMemoryNotificationRepository(db), access, new LoggingNotifier()),
             new MtmsProperties("https://tms.internal/browse", "http://localhost:6010"));
-    owners = new OwnerUseCases(ownerRows, subModules, access, support);
+    owners =
+        new OwnerUseCases(
+            ownerRows,
+            subModules,
+            projects,
+            access,
+            new NotificationUseCases(
+                new InMemoryNotificationRepository(db), access, new LoggingNotifier()),
+            support);
 
     projectId = UUID.randomUUID();
     projects.insert(
@@ -131,6 +140,7 @@ class RolesAndOwnersTest {
             PermissionKey.PROJECT_VIEW,
             PermissionKey.PROJECT_CONFIG,
             PermissionKey.MODULE_EDIT,
+            PermissionKey.ASSIGNMENT_MANAGE,
             PermissionKey.ADMIN_ROLES_MANAGE);
     UUID anand = user("Anand");
     // Roles are organisation-wide, so editing one needs admin.roles.manage held across the
@@ -282,7 +292,8 @@ class RolesAndOwnersTest {
     @Test
     @DisplayName("levels do not inherit — a sub-module's owners are its own")
     void levelsAreIndependent() {
-      UUID moduleId = UUID.randomUUID();
+      projects.addConfigValue(projectId, Projects.ConfigList.MODULES, "SBC", 0);
+      UUID moduleId = projects.config(projectId).moduleNamed("SBC").orElseThrow().id();
       owners.assign(admin(), Scope.MODULE, moduleId, null, user("Paras"));
 
       assertTrue(ownerRows.findByScope(projectId, Scope.SUB_MODULE, subModuleId).isEmpty());

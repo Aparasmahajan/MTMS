@@ -117,6 +117,7 @@ public class SnapshotService {
         (int) inbox.stream().filter(Notifications.Notification::isUnread).count(),
         snapshot.drift(),
         snapshot.timing(),
-        snapshot.stepTiming());
+        snapshot.stepTiming(),
+        snapshot.myWork());
   }
 }

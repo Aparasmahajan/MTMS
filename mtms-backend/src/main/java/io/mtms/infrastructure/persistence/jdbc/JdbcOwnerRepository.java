@@ -59,8 +59,9 @@ public class JdbcOwnerRepository implements OwnerRepository {
     // instead of quietly resetting it.
     jdbc.update(
         """
-        INSERT INTO owners (id, project_id, scope_type, scope_id, role_id, user_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO owners (id, project_id, scope_type, scope_id, role_id, user_id, created_at,
+                            planned_start, due_date, status, started_at, finished_at, cascade_down)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE id = id
         """,
         owner.id(),
@@ -69,7 +70,32 @@ public class JdbcOwnerRepository implements OwnerRepository {
         owner.scopeId(),
         owner.roleId(),
         owner.userId(),
-        Sql.timestamp(owner.createdAt()));
+        Sql.timestamp(owner.createdAt()),
+        Sql.date(owner.plannedStart()),
+        Sql.date(owner.dueDate()),
+        owner.status().wire(),
+        Sql.timestamp(owner.startedAt()),
+        Sql.timestamp(owner.finishedAt()),
+        owner.cascadeDown());
+  }
+
+  @Override
+  public void update(Owners.Owner owner) {
+    jdbc.update(
+        """
+        UPDATE owners
+           SET planned_start = ?, due_date = ?, status = ?, started_at = ?, finished_at = ?,
+               cascade_down = ?
+         WHERE id = ? AND project_id = ?
+        """,
+        Sql.date(owner.plannedStart()),
+        Sql.date(owner.dueDate()),
+        owner.status().wire(),
+        Sql.timestamp(owner.startedAt()),
+        Sql.timestamp(owner.finishedAt()),
+        owner.cascadeDown(),
+        owner.id(),
+        owner.projectId());
   }
 
   @Override

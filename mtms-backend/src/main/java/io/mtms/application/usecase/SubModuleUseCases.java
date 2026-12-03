@@ -35,10 +35,35 @@ public class SubModuleUseCases {
       SubModuleRepository modules,
       MutationSupport support,
       StepUseCases steps) {
+    this(projects, modules, support, steps, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public SubModuleUseCases(
+      ProjectRepository projects,
+      SubModuleRepository modules,
+      MutationSupport support,
+      StepUseCases steps,
+      OwnerUseCases owners) {
     this.projects = projects;
     this.modules = modules;
     this.support = support;
     this.steps = steps;
+    this.owners = owners;
+  }
+
+  /**
+   * Copies the module's cascading assignments onto a new sub-module. Null only in tests that
+   * do not exercise assignments.
+   */
+  private final OwnerUseCases owners;
+
+  /** Everything a module hands a new sub-module: its checklist templates and its team. */
+  private void applyModuleDefaults(Actor actor, UUID subModuleId, String moduleName) {
+    steps.applyModuleDefaults(actor, subModuleId, moduleName);
+    if (owners != null) {
+      owners.copyModuleAssignments(actor, subModuleId, moduleName);
+    }
   }
 
   @Transactional
@@ -101,7 +126,7 @@ public class SubModuleUseCases {
     // next month starts bare and depends on somebody remembering — and a default that has to be
     // remembered is not a default. Silent when the module has no template, which is the common
     // case and must not turn creating a sub-module into an error.
-    steps.applyModuleDefaults(actor, module.id(), moduleName);
+    applyModuleDefaults(actor, module.id(), moduleName);
 
     support.bump(projectId);
     return module.id();
@@ -384,6 +409,7 @@ public class SubModuleUseCases {
     }
 
     modules.adjustLibraryUsage(entry.id(), 1);
+    applyModuleDefaults(actor, module.id(), entry.moduleName());
 
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",

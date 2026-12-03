@@ -6,10 +6,11 @@ import { notFound, useParams } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, SectionHeading, StatusMarker } from '@/components/primitives';
 import { DiscussionPanel } from '@/components/DiscussionPanel';
-import { OwnersPanel } from '@/components/OwnersPanel';
+import { TeamPanel } from '@/components/TeamPanel';
 import { StepChecklist } from '@/components/StepChecklist';
 import { send } from '@/lib/client/api';
 import { optimisticAdvance } from '@/lib/client/optimistic';
+import { assigneeLine } from '@/lib/shared/schedule';
 import { toneOf, TONE_STYLE } from '@/lib/shared/vocabulary';
 import { cellPresentation, formatStamp, type SubModuleView, type Snapshot } from '@/lib/shared/views';
 
@@ -56,7 +57,7 @@ export function SubModuleScreen() {
 
   if (!subModule) notFound();
 
-  const { columns, stages, owners, link_types: linkTypes, module_names: moduleNames } = snapshot.config;
+  const { columns, stages, link_types: linkTypes, module_names: moduleNames } = snapshot.config;
   const stage = stages[subModule.stage_index];
   const blockers = blockersFor(subModule);
   const canSignOff = can('fni.signoff');
@@ -197,37 +198,10 @@ export function SubModuleScreen() {
             <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
               target {subModule.fni_target_date ?? 'not set'}
             </span>
-            <span
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                fontSize: 13,
-                color: 'var(--color-neutral-700)',
-              }}
-            >
-              owner
-              <select
-                className="input"
-                style={{ width: 150, padding: '2px 6px' }}
-                value={subModule.owner ?? 'unassigned'}
-                disabled={!canEdit}
-                title={canEdit ? undefined : reasonFor('module.edit')}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  void apply(null, () =>
-                    send<Snapshot>(`/api/v1/sub-modules/${subModule.id}`, 'PATCH', {
-                      owner: value === 'unassigned' ? null : value,
-                    }),
-                  );
-                }}
-              >
-                {['unassigned', ...owners].map((owner) => (
-                  <option key={owner} value={owner}>
-                    {owner}
-                  </option>
-                ))}
-              </select>
+            <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
+              {assigneeLine(subModule.owners) ?? 'nobody assigned yet'}
+              {/* The old typed-in name, shown until somebody is assigned for real. */}
+              {subModule.owner && subModule.owners.length === 0 ? ` · was "${subModule.owner}"` : ''}
             </span>
           </div>
         </div>
@@ -399,7 +373,7 @@ export function SubModuleScreen() {
             questions get asked in: who is on this, what does the process say has to happen,
             and what is actually loaded.
           */}
-          <OwnersPanel
+          <TeamPanel
             scopeType="sub_module"
             scopeId={subModule.id}
             groups={subModule.owners}

@@ -60,6 +60,17 @@ public class InMemoryOwnerRepository implements OwnerRepository {
   }
 
   @Override
+  public void update(Owners.Owner owner) {
+    for (int i = 0; i < db.owners.size(); i++) {
+      Owners.Owner existing = db.owners.get(i);
+      if (existing.id().equals(owner.id()) && existing.projectId().equals(owner.projectId())) {
+        db.owners.set(i, owner);
+        return;
+      }
+    }
+  }
+
+  @Override
   public void delete(UUID ownerId) {
     db.owners.removeIf(owner -> owner.id().equals(ownerId));
   }

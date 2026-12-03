@@ -58,7 +58,12 @@ public record Snapshot(
      * <p>Separate from {@link #timing} because it is measured differently and is the more
      * trustworthy of the two: steps keep every transition, cells keep only the last one.
      */
-    List<Views.StepTimingView> stepTiming) {
+    List<Views.StepTimingView> stepTiming,
+    /**
+     * The reader's own assignments in this project, soonest due first. Built per reader, which
+     * the cache key already allows for: it includes the user.
+     */
+    List<Views.AssignmentView> myWork) {
 
   /**
    * @param permissions this user's effective permissions in <em>this</em> project. The client

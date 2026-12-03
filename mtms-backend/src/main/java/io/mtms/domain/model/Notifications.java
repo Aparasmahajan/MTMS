@@ -39,6 +39,8 @@ public final class Notifications {
     MENTION("mention"),
     STEP_BLOCKED("step.blocked"),
     STEP_READY("step.ready"),
+    /** You were assigned to a module, sub-module or sub-activity. */
+    ASSIGNED("assignment"),
     /**
      * Something about an account, addressed to the person who did it.
      *

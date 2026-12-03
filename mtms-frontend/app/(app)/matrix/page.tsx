@@ -7,6 +7,7 @@ import { useTracker } from '@/components/TrackerProvider';
 import { Chip, NotConfigured, StatusMarker } from '@/components/primitives';
 import { send } from '@/lib/client/api';
 import { optimisticAdvance } from '@/lib/client/optimistic';
+import { assigneeLine } from '@/lib/shared/schedule';
 import { STATUS_VOCABULARY, TONE_STYLE } from '@/lib/shared/vocabulary';
 import { groupColumns } from '@/lib/shared/views';
 import type { CellView, ColumnView, SubModuleView, Snapshot } from '@/lib/shared/views';
@@ -512,7 +513,7 @@ function MatrixScreen() {
                               color: 'var(--color-neutral-600)',
                             }}
                           >
-                            <span>{subModule.owner ?? 'unassigned'}</span>
+                            <span>{assigneeLine(subModule.owners) ?? 'unassigned'}</span>
                             {hasSubs ? (
                               <button
                                 type="button"

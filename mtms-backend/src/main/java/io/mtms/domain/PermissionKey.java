@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The single vocabulary of authorisation — seventeen keys, and nothing outside this enum
+ * The single vocabulary of authorisation — eighteen keys, and nothing outside this enum
  * grants anything.
  *
  * <p>A port of {@code lib/shared/permissions.ts}. The wire form is dotted ({@code
@@ -36,6 +36,7 @@ public enum PermissionKey {
   MODULE_EDIT("module.edit", "Edit sub-module & sub-activities"),
   MODULE_CLONE("module.clone", "Clone from library"),
   DELIVERABLE_UPDATE("deliverable.update", "Update deliverable status"),
+  ASSIGNMENT_MANAGE("assignment.manage", "Assign people & dates"),
   PROD_CONFIRM("prod.confirm", "Confirm loaded in prod"),
   FNI_DATE("fni.date", "Set FNI target date"),
   FNI_SIGNOFF("fni.signoff", "Mark FNI done — close sub-module"),
@@ -101,7 +102,9 @@ public enum PermissionKey {
 
   public static final List<Group> GROUPS = List.of(
       new Group("Project", List.of(PROJECT_VIEW, PROJECT_CREATE, PROJECT_MEMBERS_MANAGE, PROJECT_CONFIG)),
-      new Group("Sub-module", List.of(MODULE_CREATE, MODULE_EDIT, MODULE_CLONE, DELIVERABLE_UPDATE)),
+      new Group(
+          "Sub-module",
+          List.of(MODULE_CREATE, MODULE_EDIT, MODULE_CLONE, DELIVERABLE_UPDATE, ASSIGNMENT_MANAGE)),
       new Group("Sign-off", List.of(PROD_CONFIRM, FNI_DATE, FNI_SIGNOFF)),
       new Group("Defects", List.of(DEFECT_CREATE, DEFECT_TRANSITION, DEFECT_ASSIGN)),
       new Group("Administration", List.of(ADMIN_USERS_MANAGE, ADMIN_ROLES_MANAGE, ADMIN_AUDIT_VIEW)));

@@ -143,7 +143,103 @@ public final class SnapshotProjection {
         (int) inbox.stream().filter(Notifications.Notification::isUnread).count(),
         driftView(data, columns, subModules, now),
         timingViews(data, activeColumns),
-        stepTimingViews(data));
+        stepTimingViews(data),
+        myWork(data, access, subModules, actor.userId()));
+  }
+
+  /**
+   * The reader's assignments, soonest due first; undated after dated, done last.
+   *
+   * <p>Labels and readiness come from the sub-module views already built, so My work and the
+   * matrix cannot disagree about how far along something is.
+   */
+  private static List<Views.AssignmentView> myWork(
+      ProjectData data, AccessData access, List<Views.SubModuleView> subModules, UUID readerId) {
+
+    Map<UUID, Tenancy.Role> rolesById = new HashMap<>();
+    access.roles().forEach(role -> rolesById.put(role.id(), role));
+    Map<String, Views.SubModuleView> subModuleById = new HashMap<>();
+    Map<String, String> parentOfSubActivity = new HashMap<>();
+    Map<String, String> subActivityName = new HashMap<>();
+    for (Views.SubModuleView view : subModules) {
+      subModuleById.put(view.id(), view);
+      for (Views.SubActivityView sub : view.subActivities()) {
+        parentOfSubActivity.put(sub.id(), view.id());
+        subActivityName.put(sub.id(), sub.name());
+      }
+    }
+
+    return data.owners().stream()
+        .filter(owner -> owner.userId().equals(readerId))
+        .map(
+            owner -> {
+              String scopeId = owner.scopeId().toString();
+              String subModuleId =
+                  switch (owner.scopeType()) {
+                    case SUB_MODULE -> scopeId;
+                    case SUB_ACTIVITY -> parentOfSubActivity.get(scopeId);
+                    case MODULE -> null;
+                  };
+              Views.SubModuleView parent = subModuleId == null ? null : subModuleById.get(subModuleId);
+              String moduleName =
+                  parent != null
+                      ? parent.moduleName()
+                      : data.config()
+                          .moduleById(owner.scopeId())
+                          .map(Modules.Module::name)
+                          .orElse("");
+              if (owner.scopeType() != Scope.MODULE && parent == null) {
+                return null; // on something since deleted
+              }
+              if (owner.scopeType() == Scope.MODULE && moduleName.isEmpty()) {
+                return null;
+              }
+              String label =
+                  switch (owner.scopeType()) {
+                    case MODULE -> moduleName;
+                    case SUB_MODULE -> parent.moduleName() + " · " + parent.name();
+                    case SUB_ACTIVITY ->
+                        parent.moduleName() + " · " + parent.name() + " → "
+                            + subActivityName.get(scopeId);
+                  };
+              int readiness =
+                  parent != null
+                      ? parent.readiness()
+                      : (int)
+                          Math.round(
+                              subModules.stream()
+                                  .filter(view -> view.moduleName().equals(moduleName))
+                                  .mapToInt(Views.SubModuleView::readiness)
+                                  .average()
+                                  .orElse(0));
+              String team =
+                  owner.isOverall()
+                      ? "Overall owner"
+                      : Optional.ofNullable(rolesById.get(owner.roleId()))
+                          .map(Tenancy.Role::name)
+                          .orElse("a role that no longer exists");
+              return new Views.AssignmentView(
+                  owner.id().toString(),
+                  owner.scopeType().wire(),
+                  scopeId,
+                  subModuleId,
+                  moduleName,
+                  label,
+                  team,
+                  owner.plannedStart() == null ? null : owner.plannedStart().toString(),
+                  owner.dueDate() == null ? null : owner.dueDate().toString(),
+                  owner.status().wire(),
+                  iso(owner.startedAt()),
+                  iso(owner.finishedAt()),
+                  readiness,
+                  parent != null && parent.closed());
+            })
+        .filter(java.util.Objects::nonNull)
+        .sorted(
+            Comparator.comparing((Views.AssignmentView view) -> "done".equals(view.status()))
+                .thenComparing(
+                    Views.AssignmentView::dueDate, Comparator.nullsLast(Comparator.naturalOrder())))
+        .toList();
   }
 
   // ---------------------------------------------------------------------------
@@ -586,7 +682,13 @@ public final class SnapshotProjection {
                           owner.id().toString(),
                           owner.userId().toString(),
                           user == null ? "a removed account" : user.displayName(),
-                          user == null ? "" : user.email()));
+                          user == null ? "" : user.email(),
+                          owner.plannedStart() == null ? null : owner.plannedStart().toString(),
+                          owner.dueDate() == null ? null : owner.dueDate().toString(),
+                          owner.status().wire(),
+                          iso(owner.startedAt()),
+                          iso(owner.finishedAt()),
+                          owner.cascadeDown()));
             });
 
     return grouped.entrySet().stream()

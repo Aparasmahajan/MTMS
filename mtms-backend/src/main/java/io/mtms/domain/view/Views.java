@@ -306,7 +306,49 @@ public final class Views {
    * @param ownerId the row, which is what gets removed — not the user id, because one person
    *     can legitimately own the same thing for two teams.
    */
-  public record OwnerView(String ownerId, String userId, String displayName, String email) {}
+  /**
+   * One person on one thing.
+   *
+   * <p>Lateness is not sent: it depends on today's date, and a cached snapshot can outlive a
+   * midnight. The screen works it out from {@code dueDate} and {@code status}.
+   *
+   * @param ownerId the row, which is what gets changed or removed — not the user id: one person
+   *     can be on a thing for two teams.
+   */
+  public record OwnerView(
+      String ownerId,
+      String userId,
+      String displayName,
+      String email,
+      String plannedStart,
+      String dueDate,
+      String status,
+      String startedAt,
+      String finishedAt,
+      boolean cascadeDown) {}
+
+  /**
+   * One of the reader's own assignments, for the My work page.
+   *
+   * @param label "CFX · 128_TGRP…", the module name, or "CFX · 128_TGRP… → part 2".
+   * @param subModuleId the sub-module it is on or under; null for a module.
+   * @param readiness the sub-module's (or module's) readiness, so progress shows beside dates.
+   */
+  public record AssignmentView(
+      String ownerId,
+      String scopeType,
+      String scopeId,
+      String subModuleId,
+      String moduleName,
+      String label,
+      String team,
+      String plannedStart,
+      String dueDate,
+      String status,
+      String startedAt,
+      String finishedAt,
+      int readiness,
+      boolean closed) {}
 
   /**
    * The owners of one thing, grouped by team.

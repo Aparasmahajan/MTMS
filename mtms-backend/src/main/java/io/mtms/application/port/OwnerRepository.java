@@ -12,9 +12,8 @@ import java.util.UUID;
  * <p>Read whole and joined in memory, like the rest of a project's read: a few dozen rows, and
  * asking per module would be a query behind every row of the matrix.
  *
- * <p>There is no update. An owner row says "this person owns this thing for this team" — there
- * is nothing in it to change that is not a different row, so reassigning is a delete and an
- * insert, and the two together leave no half-state because ownership is not a sequence.
+ * <p>Who and for which team never change on a row: reassigning is a delete and an insert. The
+ * dates, the status and the cascade flag do, through {@link #update}.
  */
 public interface OwnerRepository {
 
@@ -31,6 +30,9 @@ public interface OwnerRepository {
    * the same team on the same thing twice is a no-op rather than a duplicate row on screen.
    */
   void insert(Owners.Owner owner);
+
+  /** Saves the dates, status, start/finish stamps and cascade flag. Nothing else may change. */
+  void update(Owners.Owner owner);
 
   void delete(UUID ownerId);
 

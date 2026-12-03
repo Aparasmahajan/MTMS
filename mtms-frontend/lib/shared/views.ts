@@ -322,12 +322,41 @@ export interface NotificationView {
   project_id?: string;
 }
 
+export type AssignmentStatus = 'not_started' | 'active' | 'done';
+
 export interface OwnerView {
-  /** The row, which is what gets removed — not the user id: one person can own for two teams. */
+  /** The row, which is what gets changed or removed — not the user id: one person can be on a thing for two teams. */
   owner_id: string;
   user_id: string;
   display_name: string;
   email: string;
+  /** yyyy-mm-dd, or absent. */
+  planned_start?: string | null;
+  due_date?: string | null;
+  status: AssignmentStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+  /** Module rows only: also applies to every sub-module on the module, now and later. */
+  cascade_down: boolean;
+}
+
+/** One of the reader's own assignments, for My work. */
+export interface AssignmentView {
+  owner_id: string;
+  scope_type: 'module' | 'sub_module' | 'sub_activity';
+  scope_id: string;
+  /** The sub-module it is on or under; absent for a module. */
+  sub_module_id?: string | null;
+  module_name: string;
+  label: string;
+  team: string;
+  planned_start?: string | null;
+  due_date?: string | null;
+  status: AssignmentStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+  readiness: number;
+  closed: boolean;
 }
 
 /**
@@ -338,7 +367,8 @@ export interface OwnerView {
  * overall owner — the one name to ask when you do not know whose problem it is.
  */
 export interface OwnerGroupView {
-  role_id: string | null;
+  /** Absent (not null) on the wire for the overall owner: the server leaves nulls out. */
+  role_id?: string | null;
   label: string;
   people: OwnerView[];
 }
@@ -582,6 +612,8 @@ export interface Snapshot {
    * have been finished at least once appear.
    */
   step_timing: StepTimingView[];
+  /** The reader's own assignments in this project, soonest due first. */
+  my_work: AssignmentView[];
 }
 
 /**

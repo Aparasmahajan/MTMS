@@ -97,7 +97,7 @@ START TRANSACTION;
 INSERT INTO tenants (id, name, slug, status, created_at)
 VALUES (@tenant_id, @org_name, @org_slug, 'active', CURRENT_TIMESTAMP(6));
 
--- The admin role, holding all seventeen permission keys.
+-- The admin role, holding all eighteen permission keys.
 --
 -- The list is JSON because the permission vocabulary is application-level and changes with
 -- releases — see the note on `roles` in the schema. It is written out in full rather than
@@ -124,6 +124,7 @@ VALUES (
     'module.edit',
     'module.clone',
     'deliverable.update',
+    'assignment.manage',
     'prod.confirm',
     'fni.date',
     'fni.signoff',

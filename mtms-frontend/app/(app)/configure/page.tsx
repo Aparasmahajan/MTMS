@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, PageTitle } from '@/components/primitives';
+import { AssignmentsGrid } from '@/components/config/AssignmentsGrid';
 import { StepsPanel } from '@/components/config/StepsPanel';
 import { WordingPanel } from '@/components/config/WordingPanel';
 import { send } from '@/lib/client/api';
@@ -931,13 +932,6 @@ export default function ConfigurePage() {
           values={config.stages.map((stage) => ({ key: stage.id, label: stage.label }))}
         />
         <ConfigSet
-          title="Owners"
-          hint="who can be assigned"
-          list="owners"
-          placeholder="Name"
-          values={config.owners.map((owner) => ({ key: owner, label: owner }))}
-        />
-        <ConfigSet
           title="Link types"
           hint={`attachable to a ${words.subModule.lower}`}
           list="link_types"
@@ -950,6 +944,10 @@ export default function ConfigurePage() {
         <WordingPanel />
 
         <StepsPanel />
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          <AssignmentsGrid />
+        </div>
 
         <div style={{ gridColumn: '1 / -1' }}>
           <Blueprint>

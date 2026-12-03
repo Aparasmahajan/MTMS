@@ -53,7 +53,30 @@ frontend has no polling (see Phase 1 note).
    denied roles get 403 with the right reason, and the UI shows the control disabled with that
    reason. Fix whatever it finds.
 
-## Phase 1 — Team assignments
+## Phase 1 — Team assignments — DONE (uncommitted)
+
+Built as planned, with these differences and findings:
+
+- `cascade_down` column marks a module assignment that copies to its sub-modules, now and later.
+  The copies are separate rows, so a sub-module's dates can then move on their own.
+- Status: the assignee or anyone with `assignment.manage` can change it. Dates and who is
+  assigned need `assignment.manage`. Assigning someone notifies them in the inbox.
+- UI: `TeamPanel` replaces `OwnersPanel` on module and sub-module pages. There is a new
+  **My work** tab with an overdue badge, and a Team & assignments grid in Configure (expand a
+  module row to see its sub-modules). The free-text owner is gone from the sub-module header,
+  matrix, dashboard and Configure. The old value shows as `was "X"` until someone is assigned.
+  The `sub_modules.owner` column and the `owners` config list are still in the DB, to be
+  dropped later.
+- "Log today" on My work waits for Phase 2.
+- Found: `deploy/bootstrap.sql` writes the admin role's permissions after migrations run, so the
+  V5 backfill never reached a fresh install's admin. Fixed by listing `assignment.manage` there.
+- Verified:
+  - backend unit tests;
+  - `JdbcRepositoriesMySqlTest` on MySQL 8, with V5 applied;
+  - `scripts/e2e-roles.js` against a real API, 273/273, with assignment trials per role and a
+    cascade check;
+  - frontend typecheck, vitest and build.
+
 
 **Model.** Extend `owners` (already: several people per role per scope, unique per user) rather
 than adding a table. Migration **V5** adds `planned_start`, `due_date`, `status`

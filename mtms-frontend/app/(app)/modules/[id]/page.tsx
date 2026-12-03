@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound, useParams, useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { DiscussionPanel } from '@/components/DiscussionPanel';
-import { OwnersPanel } from '@/components/OwnersPanel';
+import { TeamPanel } from '@/components/TeamPanel';
 import { Bar, Blueprint, EmptyRow, SectionHeading } from '@/components/primitives';
 import { send } from '@/lib/client/api';
 import { missingLine } from '@/lib/shared/views';
@@ -127,7 +127,7 @@ export default function ModulePage() {
         }}
       >
         <div>
-          <OwnersPanel scopeType="module" scopeId={module.id} groups={module.owners} />
+          <TeamPanel scopeType="module" scopeId={module.id} groups={module.owners} />
 
           <SectionHeading>
             {words.subModule.many} on this {words.module.lower}
