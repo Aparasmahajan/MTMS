@@ -45,13 +45,15 @@ What is in it (PLAN.md has the detail):
   the invitation page asking a new person for their name.
 - **V14 refills the emptied roles**: *Release mgr*, *DevOps* and *QA* were emptied on the Access
   screen on 21 Sept, so Sanjay, Ritu, Muskan and Narayana could do nothing. They get the standard
-  permissions back. Only a standard role that still holds nothing is touched.
+  permissions back. Only a standard role that still holds nothing is touched. *Developer*, which
+  could create projects but not tick a deliverable, goes back to View project and Update
+  deliverables.
 
 The artefacts built for it:
 
 | | Bytes | md5 |
 |---|---|---|
-| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,906,577 | `b9b4116ffa50d1664626166b310d2042` |
+| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,906,734 | `eb170370cc1c4119992f8f9aaee11433` |
 | `mtms-frontend.tar.gz` | 4,779,568 | `3fa10d107f2848cbdeef17c567beb165` |
 | `.next/BUILD_ID` | | `txQ1wcLynvilmByFA3Cm2` |
 
@@ -64,8 +66,8 @@ Tested on `7c1ee55`:
 - backend 348 tests, MySQL ones included, and frontend 74
 - against a running service: `e2e-roles.js` 704/704 twice, `e2e-access.js` 69/69,
   `e2e-shape.js` 0 missing, and the cross-organisation run 25/25
-- the 2 Dec dump upgrades V4 → V14 cleanly, and its Release mgr, DevOps and QA roles then
-  hold 11, 3 and 3 permissions
+- the 2 Dec dump upgrades V4 → V14 cleanly, and its Release mgr, DevOps, QA and Developer roles
+  then hold 11, 3, 3 and 2 permissions
 
 ### 1. Back up first [server]
 
@@ -131,7 +133,7 @@ mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHE
 mysql -u mtms -p mtms -e "SHOW TABLES LIKE 'defects';"                                    # empty
 mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM accounts;"                                 # the number noted in step 1
 mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM roles WHERE \`key\` = 'orgadmin';"          # 1 per organisation
-mysql -u mtms -p mtms -e "SELECT \`key\`, JSON_LENGTH(permissions) FROM roles ORDER BY 1;"   # release 11, devops 3, qa 3
+mysql -u mtms -p mtms -e "SELECT \`key\`, JSON_LENGTH(permissions) FROM roles ORDER BY 1;"   # release 11, devops 3, qa 3, dev 2
 cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                 # txQ1wcLynvilmByFA3Cm2
 ```
 
@@ -163,11 +165,8 @@ has so far been tested by scripts only.
 - **Invite** somebody new: the link asks for their name as well as a password.
 - **Sanjay, Ritu, Muskan and Narayana** can now work: tick a deliverable as one of them.
 
-Two roles are left as they were. Look at them on **Access → Roles**:
-
-- *Developer* holds only View project and Create projects, so it can make a project but not
-  tick a deliverable. Nobody holds it today.
-- *engg* is a hidden custom role with no permissions, and nobody holds it.
+One role is left as it was: *engg*, a hidden custom role with no permissions that nobody holds.
+*Developer* no longer has Create projects; nobody held it.
 
 ### If it has to be undone
 

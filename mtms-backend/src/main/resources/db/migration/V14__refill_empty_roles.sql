@@ -7,6 +7,10 @@
 --
 -- Only a standard role (is_system) that still holds nothing is touched. A role an admin has
 -- given anything to since keeps exactly what it has, and so does every custom role.
+--
+-- Developer is reset too. In production it held only View project and Create projects, so it
+-- could make a project but not tick a deliverable. It goes back to the standard set wherever it
+-- cannot update deliverables, which is the one thing a developer is for.
 
 UPDATE roles
    SET permissions = JSON_ARRAY(
@@ -30,3 +34,10 @@ UPDATE roles
  WHERE `key` = 'qa'
    AND is_system
    AND JSON_LENGTH(permissions) = 0;
+
+UPDATE roles
+   SET permissions = JSON_ARRAY('project.view', 'deliverable.update'),
+       description = 'Updates deliverables; raises tickets and moves the ones assigned to them.'
+ WHERE `key` = 'dev'
+   AND is_system
+   AND NOT JSON_CONTAINS(permissions, '"deliverable.update"');
