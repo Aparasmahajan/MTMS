@@ -488,8 +488,8 @@ public class PlatformUseCases {
   }
 
   /**
-   * Makes somebody an Org admin: the company owner, who sees every project and person and staffs
-   * the projects, but changes no work unless also given a role on a project.
+   * Makes somebody an Org admin: the company owner. Once, for the whole organisation: they work
+   * in every project, including ones created later, and hold everything except editing roles.
    */
   @Transactional
   public AssignedAdministrator assignOrgAdmin(

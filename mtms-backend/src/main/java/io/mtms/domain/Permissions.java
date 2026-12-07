@@ -124,9 +124,9 @@ public final class Permissions {
           "orgadmin",
           "Org admin",
           "company owner",
-          "Sees every project, person and request, sends requests to project admins, invites"
-              + " people and gives them project roles. Changes no work unless also given a role"
-              + " on a project.",
+          "Everything in the organisation except editing roles: works in every project, sees every"
+              + " person and request, invites people and gives them roles, sends requests to"
+              + " project admins.",
           EnumSet.copyOf(PermissionKey.ORG_ADMIN)),
       new SeededRole(
           "release",

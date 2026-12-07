@@ -137,8 +137,7 @@ VALUES (
   )
 );
 
--- The Org admin role (V12): the company owner. Sees every project, person and request, invites
--- people and gives them project roles, and changes no work unless given a role on a project.
+-- The Org admin role (V12): the company owner. Everything except editing role definitions.
 INSERT INTO roles (id, tenant_id, `key`, name, note, description, is_system, permissions)
 VALUES (
   UUID(),
@@ -146,10 +145,13 @@ VALUES (
   'orgadmin',
   'Org admin',
   'company owner',
-  'Sees every project, person and request, sends requests to project admins, invites people and gives them project roles. Changes no work unless also given a role on a project.',
+  'Everything in the organisation except editing roles: works in every project, sees every person and request, invites people and gives them roles, sends requests to project admins.',
   TRUE,
-  JSON_ARRAY('project.view', 'project.members.manage', 'admin.users.manage',
-             'admin.audit.view', 'org.monitor', 'org.request')
+  JSON_ARRAY('project.view', 'project.create', 'project.members.manage', 'project.config',
+             'module.create', 'module.edit', 'module.clone', 'deliverable.update',
+             'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff',
+             'ticket.manage', 'admin.users.manage', 'admin.audit.view', 'org.monitor',
+             'org.request')
 );
 
 -- The account, then its seat in the organisation, invited rather than active.

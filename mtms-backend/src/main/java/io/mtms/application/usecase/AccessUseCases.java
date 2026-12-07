@@ -71,7 +71,7 @@ public class AccessUseCases {
           user.displayName() + " has been removed from the organisation. Restore them first.");
     }
 
-    Tenancy.Role role = requireGrantableRole(actor, roleId, userId);
+    Tenancy.Role role = requireProjectRole(actor, roleId);
 
     boolean already =
         access.memberships(actor.tenantId()).stream()
@@ -95,7 +95,7 @@ public class AccessUseCases {
   public void changeMemberRole(Actor actor, UUID membershipId, UUID roleId) {
     actor.require(PermissionKey.PROJECT_MEMBERS_MANAGE);
     Tenancy.Membership membership = requireEditableMembership(actor, membershipId);
-    Tenancy.Role role = requireGrantableRole(actor, roleId, membership.userId());
+    Tenancy.Role role = requireProjectRole(actor, roleId);
 
     access.updateMembershipRole(membershipId, roleId);
     support.recordProjectChange(
@@ -158,7 +158,7 @@ public class AccessUseCases {
               + " is a platform super administrator. Only another super administrator can"
               + " change their access.");
     }
-    // An Org admin decides who works on which project, whatever those people can do there.
+    // An Org admin runs every project, so decides who works on each, whatever they can do there.
     if (overseesOrganisation(actor)) {
       return;
     }
@@ -679,8 +679,7 @@ public class AccessUseCases {
       role = requireGrantableRole(actor, roleId, held);
       requireMayAppointOrgAdmin(actor, held, role);
     } else {
-      // Somebody new, so never the caller: the email is refused below if it is already here.
-      role = requireGrantableRole(actor, roleId, held, null);
+      role = requireProjectRole(actor, roleId, held);
     }
 
     email = io.mtms.application.PersonNames.email(email);
@@ -1125,24 +1124,22 @@ public class AccessUseCases {
 
   /** For project-level grants: measured against what the actor holds on the open project. */
   /** For project-level grants: measured against what the actor holds on the open project. */
-  private Tenancy.Role requireGrantableRole(Actor actor, UUID roleId, UUID forUserId) {
-    return requireGrantableRole(
+  private Tenancy.Role requireProjectRole(Actor actor, UUID roleId) {
+    return requireProjectRole(
         actor,
         roleId,
-        actor.isSuperAdmin() ? EnumSet.allOf(PermissionKey.class) : actor.permissions(),
-        forUserId);
+        actor.isSuperAdmin() ? EnumSet.allOf(PermissionKey.class) : actor.permissions());
   }
 
   /**
    * A role given on one project.
    *
    * <p>Normally nobody may give a role that holds more than they do. An Org admin is the
-   * exception: they staff the company's projects, so they may give any role on a project, to
-   * anybody except themselves. Giving themselves one would turn "sees everything, changes
-   * nothing" into "changes anything", so that has to come from an Admin of the organisation.
+   * exception: they run the company's projects, so they may give any role on a project,
+   * including a project's Admin role. That role's only extra key, editing role definitions,
+   * counts organisation-wide only, so on one project it grants nothing they lack.
    */
-  private Tenancy.Role requireGrantableRole(
-      Actor actor, UUID roleId, Set<PermissionKey> held, UUID forUserId) {
+  private Tenancy.Role requireProjectRole(Actor actor, UUID roleId, Set<PermissionKey> held) {
     Tenancy.Role role =
         access
             .role(actor.tenantId(), roleId)
@@ -1157,10 +1154,6 @@ public class AccessUseCases {
     if (!overseesOrganisation(actor)) {
       throw ServiceException.forbidden(
           "That role grants more than you hold, so you cannot assign it.");
-    }
-    if (actor.userId().equals(forUserId)) {
-      throw ServiceException.forbidden(
-          "You cannot give yourself a role on a project. Ask an Admin of the organisation.");
     }
     return role;
   }

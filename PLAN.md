@@ -445,7 +445,7 @@ two accounts, with two passwords and possibly two names. That changes:
   clashing name, an email as a name, switching, landing on the last organisation, and getting out
   of an organisation with no projects.
 
-### 5b. The Org admin role, and what the super admin sees — BUILT 7 Dec (uncommitted)
+### 5b. The Org admin role, and what the super admin sees — DONE (209712e; full rights uncommitted)
 
 - Two new permission keys:
   - `org.monitor`: the oversight screens (all projects, all people, all requests).
@@ -472,10 +472,11 @@ two accounts, with two passwords and possibly two names. That changes:
 - V12 adds `org.monitor` and `org.request` to every organisation's Admin role and creates
   the Org admin role (`orgadmin`). Sub-admin does not get them: oversight belongs to the owner.
   `deploy/bootstrap.sql` seeds the same.
-- **Org admin on projects:** may give any role on one project to anybody **except
-  themselves**, and may change or remove project roles that hold more than they do. That is the
-  only exception to "nobody grants what they do not hold". Without it the owner could only hand
-  out Viewer. Getting a working role for themselves takes an Admin.
+- **Org admin = everything except editing role definitions** (changed 7 Dec at the user's
+  request; first built as watch-only). It is set **once, organisation-wide**, and covers every
+  project, including ones created later: work, configuration, creating projects, people,
+  oversight and requests. They can also give any role on a project, including a project's Admin
+  role, whose only extra key (editing roles) counts organisation-wide only.
 - Making, changing or removing an Org admin needs an organisation-wide Admin (or the super
   admin), so one Org admin cannot appoint another.
 - The console lists **Org admins** on their own row under each organisation, with add and remove.

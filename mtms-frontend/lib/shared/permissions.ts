@@ -115,15 +115,9 @@ export const SEEDED_ROLES: {
     name: 'Org admin',
     note: 'company owner',
     description:
-      'Sees every project, person and request, sends requests to project admins, invites people and gives them project roles. Changes no work unless also given a role on a project.',
-    permissions: [
-      'project.view',
-      'project.members.manage',
-      'admin.users.manage',
-      'admin.audit.view',
-      'org.monitor',
-      'org.request',
-    ],
+      'Everything in the organisation except editing roles: works in every project, sees every person and request, invites people and gives them roles, sends requests to project admins.',
+    // Set once for the whole organisation; editing role definitions stays with Admin.
+    permissions: PERMISSION_KEYS.filter((key) => key !== 'admin.roles.manage'),
   },
   {
     key: 'release',

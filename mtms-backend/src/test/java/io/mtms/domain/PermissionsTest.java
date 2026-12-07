@@ -172,27 +172,16 @@ class PermissionsTest {
     }
 
     @Test
-    @DisplayName("Org admin watches and staffs, and changes no work")
-    void orgAdminChangesNoWork() {
+    @DisplayName("Org admin holds everything except editing roles")
+    void orgAdminRunsEverything() {
       Permissions.SeededRole orgadmin =
           Permissions.SEEDED_ROLES.stream()
               .filter(role -> role.key().equals("orgadmin"))
               .findFirst()
               .orElseThrow();
 
-      assertTrue(orgadmin.permissions().contains(PermissionKey.ORG_MONITOR));
-      assertTrue(orgadmin.permissions().contains(PermissionKey.PROJECT_MEMBERS_MANAGE));
-      for (PermissionKey work :
-          List.of(
-              PermissionKey.PROJECT_CONFIG,
-              PermissionKey.MODULE_EDIT,
-              PermissionKey.DELIVERABLE_UPDATE,
-              PermissionKey.ASSIGNMENT_MANAGE,
-              PermissionKey.TICKET_MANAGE,
-              PermissionKey.ADMIN_ROLES_MANAGE,
-              PermissionKey.PROJECT_CREATE)) {
-        assertFalse(orgadmin.permissions().contains(work), work.wire());
-      }
+      assertFalse(orgadmin.permissions().contains(PermissionKey.ADMIN_ROLES_MANAGE));
+      assertEquals(PermissionKey.values().length - 1, orgadmin.permissions().size());
     }
 
     @Test

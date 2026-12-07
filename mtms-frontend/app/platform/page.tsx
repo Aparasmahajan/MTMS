@@ -212,7 +212,7 @@ Any link sent to them before this stops ` +
     );
   }
 
-  /** Makes somebody an Org admin: sees every project and person, staffs projects, changes no work. */
+  /** Makes somebody Org admin: the company owner, set once, with every right except editing roles. */
   async function addOwner(tenantId: string, where: string) {
     const email = (ownerDrafts[tenantId] ?? '').trim();
     if (!email) return;
@@ -606,9 +606,9 @@ Any link sent to them before this stops ` +
           </div>
 
           {/*
-            Org admins: the company owner. They see every project and person, invite people and
-            give them project roles, and change no work unless given a role on a project. Not
-            administrators, so listed on their own row.
+            Org admins: the company owner. Set once for the whole organisation, they work in every
+            project and run its people; only editing role definitions stays with Admin. Listed on
+            their own row because they are not the organisation's administrators.
           */}
           <div
             className="bordered"
@@ -637,7 +637,7 @@ Any link sent to them before this stops ` +
             {(organisation.org_admins ?? []).map((owner) => (
               <span
                 key={owner.membership_id}
-                title={`${owner.email} sees every project and person in ${organisation.name}`}
+                title={`${owner.email} runs every project in ${organisation.name}, including ones created later`}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',

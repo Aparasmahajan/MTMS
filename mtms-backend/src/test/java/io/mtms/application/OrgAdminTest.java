@@ -163,45 +163,37 @@ class OrgAdminTest {
   class OrgAdmin {
 
     @Test
-    @DisplayName("sees every project and changes no work")
-    void seesAndChangesNothing() {
+    @DisplayName("set once, works in every project with no project role")
+    void worksEverywhere() {
       for (UUID project : new UUID[] {alpha, beta}) {
         Actor olgaThere = as(olga, project);
         assertEquals(project, olgaThere.projectId());
-        assertTrue(olgaThere.can(PermissionKey.PROJECT_VIEW));
         assertTrue(olgaThere.can(PermissionKey.ORG_MONITOR));
-        assertFalse(olgaThere.can(PermissionKey.MODULE_EDIT));
-        assertFalse(olgaThere.can(PermissionKey.DELIVERABLE_UPDATE));
-        assertFalse(olgaThere.can(PermissionKey.PROJECT_CONFIG));
+        assertTrue(olgaThere.can(PermissionKey.MODULE_EDIT));
+        assertTrue(olgaThere.can(PermissionKey.DELIVERABLE_UPDATE));
+        assertTrue(olgaThere.can(PermissionKey.PROJECT_CONFIG));
+        assertFalse(olgaThere.can(PermissionKey.ADMIN_ROLES_MANAGE));
       }
+      assertTrue(
+          access.membershipsOf(olga).stream().allMatch(m -> m.projectId() == null),
+          "one organisation-wide grant, nothing per project");
     }
 
     @Test
-    @DisplayName("gives somebody else a role she does not hold herself, on a project")
-    void staffsProjects() {
-      accessUseCases.addMember(as(olga, beta), sam, roles.get("release"));
-      assertTrue(as(sam, beta).can(PermissionKey.FNI_SIGNOFF));
+    @DisplayName("makes somebody a project's Admin, a role holding more than she does")
+    void appointsProjectAdmins() {
+      accessUseCases.addMember(as(olga, beta), sam, roles.get("admin"));
+      assertTrue(as(sam, beta).can(PermissionKey.PROJECT_CONFIG));
     }
 
     @Test
-    @DisplayName("changes and removes a project role that holds more than she does")
+    @DisplayName("changes and removes people's project roles")
     void movesPeople() {
       UUID membership = membershipOf(dev, alpha);
       accessUseCases.changeMemberRole(as(olga, alpha), membership, roles.get("qa"));
       assertTrue(as(dev, alpha).can(PermissionKey.TICKET_MANAGE));
       accessUseCases.removeMember(as(olga, alpha), membership);
       assertTrue(access.membershipsOf(dev).isEmpty());
-    }
-
-    @Test
-    @DisplayName("cannot give herself a role")
-    void notHerself() {
-      ServiceException refused =
-          assertThrows(
-              ServiceException.class,
-              () -> accessUseCases.addMember(as(olga, alpha), olga, roles.get("admin")));
-      assertEquals(ServiceException.Code.FORBIDDEN, refused.code());
-      assertFalse(as(olga, alpha).can(PermissionKey.MODULE_EDIT));
     }
 
     @Test
@@ -215,14 +207,16 @@ class OrgAdminTest {
     }
 
     @Test
-    @DisplayName("cannot make another Org admin, or hand out a working role organisation-wide")
-    void cannotAppoint() {
+    @DisplayName("hands out working roles organisation-wide, but not Admin or Org admin")
+    void appointsWithinLimits() {
       assertThrows(
           ServiceException.class,
           () -> accessUseCases.grantOrganisationWide(as(olga, alpha), sam, roles.get("orgadmin")));
       assertThrows(
           ServiceException.class,
-          () -> accessUseCases.grantOrganisationWide(as(olga, alpha), sam, roles.get("dev")));
+          () -> accessUseCases.grantOrganisationWide(as(olga, alpha), sam, roles.get("admin")));
+      accessUseCases.grantOrganisationWide(as(olga, alpha), sam, roles.get("dev"));
+      assertTrue(as(sam, beta).can(PermissionKey.DELIVERABLE_UPDATE));
     }
 
     @Test

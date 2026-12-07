@@ -49,8 +49,7 @@ public enum PermissionKey {
   /**
    * The oversight screens: every project, every person, every request. Counts only when held
    * organisation-wide. Holding it organisation-wide also lets its holder give any role on a
-   * single project to somebody else, which is how a company owner staffs projects without being
-   * able to do the work in them.
+   * single project, including that project's Admin role.
    */
   ORG_MONITOR("org.monitor", "See every project and person"),
   /** Raise requests to project administrators: release somebody, give them work, a note. */
@@ -120,18 +119,12 @@ public enum PermissionKey {
       new Group("Organisation", List.of(ORG_MONITOR, ORG_REQUEST)));
 
   /**
-   * What the Org admin role holds: watch everything, send requests, invite people and give them
-   * project roles. Nothing that changes the work itself and nothing that edits a role.
+   * What the Org admin role holds: the company owner works in every project and runs its people,
+   * so everything except editing role definitions, which stays with Admin. Set once for the
+   * whole organisation; it covers every project, including ones created later.
    */
   public static final Set<PermissionKey> ORG_ADMIN =
-      Collections.unmodifiableSet(
-          EnumSet.of(
-              PROJECT_VIEW,
-              PROJECT_MEMBERS_MANAGE,
-              ADMIN_USERS_MANAGE,
-              ADMIN_AUDIT_VIEW,
-              ORG_MONITOR,
-              ORG_REQUEST));
+      Collections.unmodifiableSet(EnumSet.complementOf(EnumSet.of(ADMIN_ROLES_MANAGE)));
 
   /**
    * What a platform super admin holds in every organisation, whether or not they have a role

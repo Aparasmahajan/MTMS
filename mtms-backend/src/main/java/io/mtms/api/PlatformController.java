@@ -166,7 +166,7 @@ public class PlatformController {
     return ApiResponse.ok(platform.view(actor));
   }
 
-  /** Makes somebody an Org admin of the organisation: sees everything, staffs projects. */
+  /** Makes somebody Org admin: the company owner, with every right except editing roles. */
   @PostMapping("/organisations/{id}/org-admins")
   public ApiResponse.Success<PlatformView> addOrgAdmin(
       @PathVariable("id") UUID tenantId,

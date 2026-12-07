@@ -780,7 +780,7 @@ async function main() {
     check('deliverables · a sub-activity carries its own dates', row?.due_date === '2027-05-20' && row?.planned_start === '2027-05-01', JSON.stringify(row));
   }
 
-  // --- The Org admin: sees everything, changes no work, staffs projects -------------------------
+  // --- The Org admin: set once, works in every project, runs its people ------------------------
   {
     const roles = (await admin.snap()).roles;
     const orgadminRole = roles.find((r) => r.key === 'orgadmin');
@@ -798,12 +798,12 @@ async function main() {
       const mine = await owner.snap();
       check('orgadmin · sees the project', mine.project.id === projectId, mine.project.id);
       check('orgadmin · holds oversight', mine.me.permissions.includes('org.monitor') && mine.me.permissions.includes('org.request'), mine.me.permissions.join(', '));
-      check('orgadmin · holds no work permission', !['module.edit', 'deliverable.update', 'project.config', 'ticket.manage'].some((k) => mine.me.permissions.includes(k)), mine.me.permissions.join(', '));
+      check('orgadmin · holds every permission except editing roles', mine.me.permissions.length === ALL.length - 1 && !mine.me.permissions.includes('admin.roles.manage'), mine.me.permissions.join(', '));
 
       const SM = `SM-owner-${RUN}`;
       await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: SM });
       const smId = subModuleNamed(await admin.snap(), SM).id;
-      await trial(owner, 'orgadmin', 'tick a deliverable', false,
+      await trial(owner, 'orgadmin', 'tick a deliverable', true,
         (p) => p.raw('/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL }),
         async () => cell(subModuleNamed(await admin.snap(), SM), COL) !== '');
 
@@ -811,14 +811,11 @@ async function main() {
       const staffed = await owner.raw('/api/v1/invitations', 'POST', {
         email: newcomer, display_name: `E2E staffed ${RUN}`, role_id: people.release.roleId, org_wide: false, project_id: projectId,
       });
-      check('orgadmin · invites somebody onto the project with a role she does not hold', staffed.status === 200, `${staffed.status}: ${staffed.json?.error?.message}`);
-
-      const self = await owner.raw('/api/v1/projects/members', 'POST', { user_id: mine.me.user_id, role_id: people.release.roleId });
-      check('orgadmin · cannot give herself a role', self.status === 403, `got ${self.status}`);
+      check('orgadmin · invites somebody onto the project with a role', staffed.status === 200, `${staffed.status}: ${staffed.json?.error?.message}`);
 
       const devMembership = (await admin.snap()).members.find((m) => m.user_id === people.dev.userId);
       const moved = await owner.raw(`/api/v1/projects/members/${devMembership.membership_id}`, 'PATCH', { role_id: people.qa.roleId });
-      check('orgadmin · changes a project role that holds more than she does', moved.status === 200, `${moved.status}: ${moved.json?.error?.message}`);
+      check('orgadmin · changes a person\u2019s project role', moved.status === 200, `${moved.status}: ${moved.json?.error?.message}`);
       const back = await admin.raw(`/api/v1/projects/members/${devMembership.membership_id}`, 'PATCH', { role_id: people.dev.roleId });
       check('orgadmin · (admin puts the role back)', back.status === 200, `${back.status}: ${back.json?.error?.message}`);
 
