@@ -242,7 +242,7 @@ public final class SnapshotProjection {
    * <p>Labels and readiness come from the sub-module views already built, so My work and the
    * matrix cannot disagree about how far along something is.
    */
-  private static List<Views.AssignmentView> myWork(
+  static List<Views.AssignmentView> myWork(
       ProjectData data, AccessData access, List<Views.SubModuleView> subModules, UUID readerId) {
 
     Map<UUID, Tenancy.Role> rolesById = new HashMap<>();

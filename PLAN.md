@@ -445,7 +445,7 @@ two accounts, with two passwords and possibly two names. That changes:
   clashing name, an email as a name, switching, landing on the last organisation, and getting out
   of an organisation with no projects.
 
-### 5b. The Org admin role, and what the super admin sees — DONE (209712e; full rights uncommitted)
+### 5b. The Org admin role, and what the super admin sees — DONE (209712e, a41c36a)
 
 - Two new permission keys:
   - `org.monitor`: the oversight screens (all projects, all people, all requests).
@@ -495,7 +495,7 @@ two accounts, with two passwords and possibly two names. That changes:
   hold **no permissions at all**. That is unrelated to this change, but anyone on them can see
   nothing. Worth a look before the deploy.
 
-### 5c. Oversight screens
+### 5c. Oversight screens — BUILT 7 Dec (uncommitted)
 
 A new **Organisation** item in the top nav, shown with `org.monitor`. Tabs use `?tab=`, like
 Configure and the sub-module screen. The screens are built from the existing parts (`PageTitle`,
@@ -522,6 +522,27 @@ they look like the rest of the app.
 
 The super admin console gets the same figures per organisation (projects, people, open
 requests), with "Open" going to the screens above.
+
+**As built (7 Dec):**
+
+- `GET /api/v1/organisation/oversight?today=` (`OversightService`), for `org.monitor` held
+  organisation-wide or the super admin. Each project is read through `SnapshotService` as the
+  reader sees it, so the figures equal that project's Overview, Pipeline and Schedule. The stage
+  a sub-module is at uses the same rule as the Pipeline screen. `today` comes from the browser.
+- **Organisation** in the top nav, with tabs Projects, People and Person (`?tab=`, `?person=`).
+  - Projects shows readiness, sub-modules per process stage, late, open and overdue tickets,
+    overdue work, people and last change. Clicking a row opens that project.
+  - People shows projects and roles, open, due this week, overdue, hours this and last week, and
+    leave. Filters: not on anything, on leave, by project, by name or email.
+  - Person shows open assignments across projects on one date line with today marked, leave for
+    the next two weeks, and the recent work log.
+- The console's **Open** now lands on the Organisation screen.
+- Tests: `OversightServiceTest` (4), backend 340 on MySQL, e2e-roles 685/685 (oversight checks for
+  the Org admin, the super admin and a refused developer), access 69/69, shape 0 missing,
+  cross-organisation 25/25, and the production build passes.
+- **Not done:** person names elsewhere linking to the Person tab, "name · email" in every
+  person picker, asking for the name on accepting an invitation, and open requests in the console
+  (they need 5d).
 
 ### 5d. Requests: comments from the Org admin to project admins
 

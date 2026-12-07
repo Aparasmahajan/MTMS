@@ -821,6 +821,17 @@ async function main() {
 
       const appoint = await owner.raw('/api/v1/organisation/members', 'POST', { user_id: people.viewer.userId, role_id: orgadminRole.id });
       check('orgadmin · cannot make another Org admin', appoint.status === 403, `got ${appoint.status}`);
+
+      // The Organisation screens: the same figures as the project's own screens.
+      const seen = await owner.raw('/api/v1/organisation/oversight');
+      check('organisation · the Org admin reads it', seen.status === 200, `got ${seen.status}`);
+      const row = seen.json?.data?.projects?.find((p) => p.id === projectId);
+      const theirs = await admin.snap();
+      check('organisation · sub-module count matches the project', row?.sub_modules === theirs.sub_modules.length, `${row?.sub_modules} vs ${theirs.sub_modules.length}`);
+      const devRow = seen.json?.data?.people?.find((p) => p.user_id === people.dev.userId);
+      check('organisation · a person lists their project and role', devRow?.projects?.some((p) => p.project_id === projectId), JSON.stringify(devRow?.projects));
+      const refused = await people.dev.session.raw('/api/v1/organisation/oversight');
+      check('organisation · refused to a developer', refused.status === 403, `got ${refused.status}`);
     }
   }
 
@@ -842,6 +853,8 @@ async function main() {
     check('super · sees with oversight, holds no work permission', inside.me.permissions.includes('org.monitor') && !inside.me.permissions.includes('module.create'), inside.me.permissions.join(', '));
     const make = await visitor.raw('/api/v1/sub-modules', 'POST', { module_name: 'X', name: `SM-visit-${RUN}` });
     check('super · cannot change the work there', make.status === 403 || make.status === 422, `got ${make.status}`);
+    const overseen = await visitor.raw('/api/v1/organisation/oversight');
+    check('super · reads the visited organisation at a glance', overseen.status === 200 && overseen.json?.data?.org_id === tenantId, `got ${overseen.status}`);
     const log = (await admin.ok('platform view', '/api/v1/platform/organisations')).data.audit;
     check('super · the visit is in the platform log', log.some((e) => e.action === 'organisation.opened' && e.tenant_id === tenantId), JSON.stringify(log.slice(0, 2)));
     const listed = (await admin.ok('platform view', '/api/v1/platform/organisations')).data.organisations.find((o) => o.id === tenantId);

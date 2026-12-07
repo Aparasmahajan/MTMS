@@ -41,6 +41,11 @@ function tabsFor(
     { label: 'Schedule', href: '/schedule', match: '/schedule' },
     { label: 'Tickets', href: '/tickets', match: '/tickets', badge: ticketBadge },
     { label: 'Drift', href: '/drift', match: '/drift' },
+    // Every project and person, for the company owner and the platform. Held organisation-wide.
+    ...(snapshot.me.is_super_admin ||
+    (snapshot.me.organisation_permissions ?? []).includes('org.monitor')
+      ? [{ label: 'Organisation', href: '/organisation', match: '/organisation' }]
+      : []),
   ];
 }
 

@@ -262,7 +262,7 @@ Any link sent to them before this stops ` +
     try {
       await send(`/api/v1/platform/organisations/${tenantId}/open`, 'POST');
       await send('/api/v1/auth/switch-organisation', 'POST', { tenant_id: tenantId });
-      router.push('/');
+      router.push('/organisation');
       router.refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
