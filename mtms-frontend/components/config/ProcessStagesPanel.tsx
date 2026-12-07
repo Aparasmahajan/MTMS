@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint } from '@/components/primitives';
 import { send } from '@/lib/client/api';
-import type { ProcessStageView, Snapshot } from '@/lib/shared/views';
+import { columnDisplayLabel, type ProcessStageView, type Snapshot } from '@/lib/shared/views';
+import { ColumnLinkPicker } from './ColumnLinkPicker';
 
 const quiet = (enabled: boolean) =>
   ({
@@ -19,7 +20,8 @@ const quiet = (enabled: boolean) =>
 /**
  * Configure → Process stages: the milestones every sub-module of this project goes through
  * ("Requirement done by SME", "CIQ generation done", …). Stored per project; only somebody with
- * project.config changes them. Each can name the team that marks it.
+ * project.config changes them. Each can name the team that marks it, or follow deliverable
+ * columns — then nobody marks it: it moves as the matrix is filled in, and so does the Pipeline.
  */
 export function ProcessStagesPanel() {
   const { snapshot, apply, can, reasonFor, words } = useTracker();
@@ -33,6 +35,16 @@ export function ProcessStagesPanel() {
   const [description, setDescription] = useState('');
   const [roleId, setRoleId] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string; description: string } | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
+  const columns = snapshot.config.columns;
+  const followed = (stage: ProcessStageView) =>
+    columns
+      .filter((column) => column.active && (stage.column_keys ?? []).includes(column.key))
+      .map(
+        (column) =>
+          columnDisplayLabel(column) +
+          ((stage.optional_column_keys ?? []).includes(column.key) ? ' (not required)' : ''),
+      );
 
   function patch(stage: ProcessStageView, body: Record<string, unknown>) {
     return apply(null, () => send<Snapshot>(`/api/v1/process/stages/${stage.id}`, 'PATCH', body));
@@ -133,6 +145,27 @@ export function ProcessStagesPanel() {
                 {stage.description ? (
                   <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>{stage.description}</div>
                 ) : null}
+                <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
+                  {followed(stage).length ? (
+                    <>
+                      <span className="tag tag-neutral" style={{ fontSize: 10, marginRight: 4 }}>
+                        auto
+                      </span>
+                      follows {followed(stage).join(', ')}
+                    </>
+                  ) : (
+                    'marked by hand'
+                  )}{' '}
+                  <button
+                    type="button"
+                    disabled={!canConfig}
+                    title={canConfig ? 'Choose deliverable columns this stage follows' : reasonFor('project.config')}
+                    onClick={() => setLinking(linking === stage.id ? null : stage.id)}
+                    style={{ ...quiet(canConfig), fontSize: 11, textDecoration: 'underline' }}
+                  >
+                    {followed(stage).length ? 'change' : 'follow deliverables'}
+                  </button>
+                </div>
               </div>
             )}
             <select
@@ -186,7 +219,7 @@ export function ProcessStagesPanel() {
                 disabled={!canConfig}
                 title={
                   canConfig
-                    ? 'Hide it from every sub-module. What was recorded is kept, and it can be restored.'
+                    ? `Hide it from every ${words.subModule.lower}. What was recorded is kept, and it can be restored.`
                     : reasonFor('project.config')
                 }
                 onClick={() => {
@@ -203,6 +236,21 @@ export function ProcessStagesPanel() {
                 archive
               </button>
             </div>
+            {linking === stage.id ? (
+              <div style={{ gridColumn: '2 / -1' }}>
+                <ColumnLinkPicker
+                  columns={columns}
+                  value={stage.column_keys ?? []}
+                  optional={stage.optional_column_keys ?? []}
+                  onCancel={() => setLinking(null)}
+                  onSave={(keys, optional) =>
+                    void patch(stage, { column_keys: keys, optional_column_keys: optional }).then((saved) => {
+                      if (saved) setLinking(null);
+                    })
+                  }
+                />
+              </div>
+            ) : null}
           </div>
         );
       })}

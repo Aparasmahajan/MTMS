@@ -24,6 +24,14 @@ public class ProjectUseCases {
   private final AccessRepository access;
   private final MutationSupport support;
 
+  private io.mtms.application.port.TicketRepository tickets;
+
+  /** Optional so that tests building this by hand need not care; every project gets default ticket stages. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setTicketRepository(io.mtms.application.port.TicketRepository tickets) {
+    this.tickets = tickets;
+  }
+
   public ProjectUseCases(
       ProjectRepository projects, AccessRepository access, MutationSupport support) {
     this.projects = projects;
@@ -105,6 +113,10 @@ public class ProjectUseCases {
             Instant.now());
 
     projects.insert(project);
+    if (tickets != null) {
+      io.mtms.domain.model.Tickets.defaultStages(project.id(), java.time.Instant.now())
+          .forEach(tickets::insertStage);
+    }
 
     boolean alreadyOrgWide =
         access.membershipsOf(actor.userId()).stream()

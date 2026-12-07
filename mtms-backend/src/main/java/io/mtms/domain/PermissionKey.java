@@ -40,9 +40,7 @@ public enum PermissionKey {
   PROD_CONFIRM("prod.confirm", "Confirm loaded in prod"),
   FNI_DATE("fni.date", "Set FNI target date"),
   FNI_SIGNOFF("fni.signoff", "Mark FNI done — close sub-module"),
-  DEFECT_CREATE("defect.create", "Log a defect"),
-  DEFECT_TRANSITION("defect.transition", "Change defect status"),
-  DEFECT_ASSIGN("defect.assign", "Assign defects"),
+  TICKET_MANAGE("ticket.manage", "Move or assign any ticket"),
   ADMIN_USERS_MANAGE("admin.users.manage", "Manage users"),
   ADMIN_ROLES_MANAGE("admin.roles.manage", "Manage roles"),
   ADMIN_AUDIT_VIEW("admin.audit.view", "View audit log");
@@ -106,6 +104,6 @@ public enum PermissionKey {
           "Sub-module",
           List.of(MODULE_CREATE, MODULE_EDIT, MODULE_CLONE, DELIVERABLE_UPDATE, ASSIGNMENT_MANAGE)),
       new Group("Sign-off", List.of(PROD_CONFIRM, FNI_DATE, FNI_SIGNOFF)),
-      new Group("Defects", List.of(DEFECT_CREATE, DEFECT_TRANSITION, DEFECT_ASSIGN)),
+      new Group("Tickets", List.of(TICKET_MANAGE)),
       new Group("Administration", List.of(ADMIN_USERS_MANAGE, ADMIN_ROLES_MANAGE, ADMIN_AUDIT_VIEW)));
 }

@@ -2,12 +2,10 @@ package io.mtms.infrastructure.persistence.jdbc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.mtms.application.port.AuditRepository;
-import io.mtms.application.port.DefectRepository;
 import io.mtms.application.port.DriftRepository;
 import io.mtms.application.port.OutboxRepository;
 import io.mtms.application.port.SessionRepository;
 import io.mtms.domain.model.Audit;
-import io.mtms.domain.model.Defects;
 import io.mtms.domain.model.Drift;
 import io.mtms.domain.model.Tenancy;
 import java.time.Instant;
@@ -25,71 +23,6 @@ public final class JdbcSupportRepositories {
 
 
   private JdbcSupportRepositories() {}
-
-  // ---------------------------------------------------------------------------
-
-  @Repository
-  @ConditionalOnProperty(name = "mtms.storage", havingValue = "mysql")
-  public static class Defects implements DefectRepository {
-
-    private final Db jdbc;
-
-    public Defects(JdbcTemplate jdbc) {
-      this.jdbc = new Db(jdbc);
-    }
-
-    @Override
-    public List<io.mtms.domain.model.Defects.Defect> findAll(UUID projectId) {
-      return jdbc.query(
-          "SELECT * FROM defects" + " WHERE project_id = ? ORDER BY created_at DESC",
-          Rows.DEFECT,
-          projectId);
-    }
-
-    @Override
-    public Optional<io.mtms.domain.model.Defects.Defect> find(UUID projectId, UUID defectId) {
-      return jdbc
-          .query(
-              "SELECT * FROM defects" + " WHERE id = ? AND project_id = ?",
-              Rows.DEFECT,
-              defectId,
-              projectId)
-          .stream()
-          .findFirst();
-    }
-
-    @Override
-    public void insert(io.mtms.domain.model.Defects.Defect defect) {
-      jdbc.update(
-          """
-          INSERT INTO defects (id, project_id, sub_module_id, phase, ticket_key, child_req_id,
-                               severity, description, raised_by, assignee, status, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          """,
-          defect.id(), defect.projectId(), defect.subModuleId(), defect.phase().wire(),
-          defect.ticketKey(), defect.childReqId(), defect.severity().wire(), defect.description(),
-          defect.raisedBy(), defect.assignee(), defect.status().wire(),
-          Sql.timestamp(defect.createdAt()));
-    }
-
-    @Override
-    public void update(io.mtms.domain.model.Defects.Defect defect) {
-      jdbc.update(
-          """
-          UPDATE defects
-             SET phase = ?, ticket_key = ?, child_req_id = ?, severity = ?, description = ?,
-                 assignee = ?, status = ?
-           WHERE id = ?
-          """,
-          defect.phase().wire(), defect.ticketKey(), defect.childReqId(), defect.severity().wire(),
-          defect.description(), defect.assignee(), defect.status().wire(), defect.id());
-    }
-
-    @Override
-    public void delete(UUID defectId) {
-      jdbc.update("DELETE FROM defects WHERE id = ?", defectId);
-    }
-  }
 
   // ---------------------------------------------------------------------------
 

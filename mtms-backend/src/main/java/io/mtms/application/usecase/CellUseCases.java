@@ -87,7 +87,8 @@ public class CellUseCases {
 
     String next;
     if (command.explicitStatus() != null) {
-      if (!column.allowed().contains(command.explicitStatus())) {
+      if (!column.allowed().contains(command.explicitStatus())
+          && !StatusVocabulary.NOT_REQUIRED.equals(command.explicitStatus())) {
         throw ServiceException.validation(
             column.label()
                 + " cannot take that status. It allows: "
@@ -95,7 +96,7 @@ public class CellUseCases {
                     .map(key -> StatusVocabulary.statusEntry(key).label())
                     .reduce((a, b) -> a + ", " + b)
                     .orElse("nothing")
-                + ".");
+                + ", or Not required.");
       }
       next = command.explicitStatus();
     } else {
@@ -183,7 +184,9 @@ public class CellUseCases {
                 .map(Modules.Cell::status)
                 .orElse(StatusVocabulary.BLANK);
 
-        if (Objects.equals(current, done)) {
+        // A deliverable marked not required stays that way: confirming the row is not a claim
+        // that something which does not apply was loaded.
+        if (Objects.equals(current, done) || StatusVocabulary.NOT_REQUIRED.equals(current)) {
           continue;
         }
         modules.upsertCell(

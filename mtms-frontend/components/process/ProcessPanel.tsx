@@ -6,7 +6,13 @@ import { Blueprint, EmptyRow, SectionHeading } from '@/components/primitives';
 import { send } from '@/lib/client/api';
 import { PROCESS_STATUS_LABEL, processDueLine } from '@/lib/shared/process';
 import { today } from '@/lib/shared/schedule';
-import type { ProcessStatus, ProcessStepView, Snapshot, SubModuleView } from '@/lib/shared/views';
+import {
+  columnDisplayLabel,
+  type ProcessStatus,
+  type ProcessStepView,
+  type Snapshot,
+  type SubModuleView,
+} from '@/lib/shared/views';
 
 const STATUS_ORDER: ProcessStatus[] = ['not_started', 'in_progress', 'done', 'skipped'];
 
@@ -23,8 +29,18 @@ const MARK: Record<ProcessStatus, string> = {
  * work; status by the stage's team, or by anybody working on the sub-module.
  */
 export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
-  const { apply, can, reasonFor } = useTracker();
+  const { snapshot, apply, can, reasonFor, words } = useTracker();
   const steps = subModule.process ?? [];
+  /** "VALID.Y·LAB, VALID.Y·PROD" — what a tracked stage follows. */
+  function followed(step: ProcessStepView): string {
+    const stage = snapshot.config.process_stages?.find((candidate) => candidate.id === step.stage_id);
+    const keys = stage?.column_keys ?? [];
+    const optional = stage?.optional_column_keys ?? [];
+    return snapshot.config.columns
+      .filter((column) => column.active && keys.includes(column.key))
+      .map((column) => columnDisplayLabel(column) + (optional.includes(column.key) ? ' (not required)' : ''))
+      .join(', ');
+  }
   const canPlan = can('assignment.manage') && !subModule.closed;
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -45,7 +61,7 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
         <Blueprint padded={false}>
           <EmptyRow>
             {can('project.config')
-              ? 'This project has no process stages yet. Add them on Configure → Process stages; every sub-module then gets them.'
+              ? `This project has no process stages yet. Add them on Configure → Workflow; every ${words.subModule.lower} then gets them.`
               : 'This project has no process stages. A project admin sets them up.'}
           </EmptyRow>
         </Blueprint>
@@ -64,10 +80,10 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
           const due = processDueLine(step);
           const lateNow = step.days_late > 0;
           const markReason = subModule.closed
-            ? 'This sub-module is signed off. Reopen it first.'
+            ? `This ${words.subModule.lower} is signed off. Reopen it first.`
             : step.role_name
               ? `Marked by ${step.role_name}.`
-              : 'Only people working on this sub-module can mark it.';
+              : `Only people working on this ${words.subModule.lower} can mark it.`;
           return (
             <div key={step.stage_id} style={{ borderBottom: '1px solid var(--color-divider)' }}>
               <div
@@ -136,21 +152,33 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
                       .join(' · ') || 'no date planned'}
                   </div>
                 </button>
-                <select
-                  className="input"
-                  style={{ padding: '2px 6px', fontSize: 12 }}
-                  value={step.status}
-                  disabled={!step.can_mark}
-                  title={step.can_mark ? `Status of ${step.name}` : markReason}
-                  aria-label={`Status of ${step.name}`}
-                  onChange={(event) => void save(step, { status: event.target.value })}
-                >
-                  {STATUS_ORDER.map((status) => (
-                    <option key={status} value={status}>
-                      {PROCESS_STATUS_LABEL[status]}
-                    </option>
-                  ))}
-                </select>
+{step.tracked ? (
+                  <div
+                    style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}
+                    title={`Follows ${followed(step)}: in progress once any of them moves, done when all are. Nobody marks it.`}
+                  >
+                    <span>{PROCESS_STATUS_LABEL[step.status]}</span>
+                    <span className="tag tag-neutral" style={{ fontSize: 10 }}>
+                      auto
+                    </span>
+                  </div>
+                ) : (
+                                  <select
+                    className="input"
+                    style={{ padding: '2px 6px', fontSize: 12 }}
+                    value={step.status}
+                    disabled={!step.can_mark}
+                    title={step.can_mark ? `Status of ${step.name}` : markReason}
+                    aria-label={`Status of ${step.name}`}
+                    onChange={(event) => void save(step, { status: event.target.value })}
+                  >
+                    {STATUS_ORDER.map((status) => (
+                      <option key={status} value={status}>
+                        {PROCESS_STATUS_LABEL[status]}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   className="input"
                   type="date"
@@ -187,27 +215,52 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
                       alignItems: 'center',
                     }}
                   >
-                    <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      Done on
-                      <input
-                        className="input"
-                        type="date"
-                        style={{ padding: '2px 6px', fontSize: 12, width: 150 }}
-                        value={step.done_date ?? ''}
-                        max={today()}
-                        disabled={!step.can_mark || step.status !== 'done'}
-                        title={
-                          step.status !== 'done'
-                            ? 'Mark the stage done first; the done date defaults to today.'
-                            : step.can_mark
-                              ? 'When it was actually done'
-                              : markReason
-                        }
-                        onChange={(event) =>
-                          event.target.value && void save(step, { done_date: event.target.value })
-                        }
-                      />
-                    </label>
+{step.tracked ? (
+                      <span style={{ color: 'var(--color-neutral-700)' }}>
+                        Follows {followed(step)} — moves on its own as those cells are updated.{' '}
+                        <button
+                          type="button"
+                          disabled={!step.can_mark}
+                          title={step.can_mark ? undefined : markReason}
+                          onClick={() =>
+                            void save(step, { status: step.status === 'skipped' ? 'not_started' : 'skipped' })
+                          }
+                          style={{
+                            border: 0,
+                            background: 'transparent',
+                            padding: 0,
+                            fontSize: 12,
+                            textDecoration: 'underline',
+                            cursor: step.can_mark ? 'pointer' : 'not-allowed',
+                            color: 'var(--color-neutral-600)',
+                          }}
+                        >
+                          {step.status === 'skipped' ? 'it applies here after all' : 'does not apply here (skip)'}
+                        </button>
+                      </span>
+                    ) : (
+                                          <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        Done on
+                        <input
+                          className="input"
+                          type="date"
+                          style={{ padding: '2px 6px', fontSize: 12, width: 150 }}
+                          value={step.done_date ?? ''}
+                          max={today()}
+                          disabled={!step.can_mark || step.status !== 'done'}
+                          title={
+                            step.status !== 'done'
+                              ? 'Mark the stage done first; the done date defaults to today.'
+                              : step.can_mark
+                                ? 'When it was actually done'
+                                : markReason
+                          }
+                          onChange={(event) =>
+                            event.target.value && void save(step, { done_date: event.target.value })
+                          }
+                        />
+                      </label>
+                    )}
                     <span style={{ color: 'var(--color-neutral-600)' }}>
                       {step.updated_by
                         ? `last changed by ${step.updated_by}${step.updated_at ? `, ${step.updated_at.slice(0, 16).replace('T', ' ')}` : ''}`
@@ -253,8 +306,8 @@ export function ProcessPanel({ subModule }: { subModule: SubModuleView }) {
           lineHeight: 1.4,
         }}
       >
-        Planned dates are set by whoever assigns work; lateness is counted from them. Click a stage for its
-        done date and note.
+        Planned dates are set by whoever assigns work; lateness is counted from them. Stages marked “auto”
+        follow deliverable columns and move on their own. Click a stage for its done date and note.
       </div>
     </>
   );

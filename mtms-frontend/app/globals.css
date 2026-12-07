@@ -373,7 +373,7 @@ h6 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; }
 }
 
 /* Two-column bodies stack on a narrow viewport. Phone use is read-plus-approve, so the
-   dashboard, defect logging and FNI sign-off must work small; the matrix scrolls. */
+   dashboard, raising tickets and FNI sign-off must work small; the matrix scrolls. */
 @media (max-width: 900px) {
   .split {
     grid-template-columns: 1fr !important;

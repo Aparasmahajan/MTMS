@@ -272,6 +272,37 @@ class WorkLogTest {
     }
 
     @Test
+    @DisplayName("an entry can move to another sub-module the author may log on, and nowhere else")
+    void moveSubModule() {
+      UUID id = work.log(bhavnishActor(), entry(subModuleId, TODAY, null));
+      assertEquals(403, code(assertThrows(ServiceException.class,
+          () -> work.updateLog(bhavnishActor(), id, entry(otherSubModuleId, null, null)))));
+
+      owners.assign(manager(), Scope.SUB_MODULE, otherSubModuleId, null, bhavnish);
+      work.updateLog(bhavnishActor(), id, entry(otherSubModuleId, null, null));
+      assertEquals(otherSubModuleId, workRows.findLog(projectId, id).orElseThrow().subModuleId());
+    }
+
+    @Test
+    @DisplayName("work on a sub-module split into sub-activities names one of them")
+    void subActivityRequired() {
+      UUID creation = UUID.randomUUID();
+      subModules.insertSubActivity(new Modules.SubActivity(creation, subModuleId, "Creation", 0));
+      assertEquals(422, code(assertThrows(ServiceException.class,
+          () -> work.log(bhavnishActor(), entry(subModuleId, TODAY, null)))));
+
+      UUID id = work.log(bhavnishActor(),
+          new WorkUseCases.LogEntry(subModuleId, creation, null, TODAY, null, "Wrote creation CIQ", null));
+      assertEquals(creation, workRows.findLog(projectId, id).orElseThrow().subActivityId());
+
+      UUID stranger = UUID.randomUUID();
+      subModules.insertSubActivity(new Modules.SubActivity(stranger, otherSubModuleId, "Deletion", 0));
+      assertEquals(422, code(assertThrows(ServiceException.class,
+          () -> work.log(bhavnishActor(),
+              new WorkUseCases.LogEntry(subModuleId, stranger, null, TODAY, null, "x", null)))));
+    }
+
+    @Test
     @DisplayName("somebody else cannot remove your entry")
     void notOthers() {
       UUID id = work.log(bhavnishActor(), entry(subModuleId, TODAY, null));

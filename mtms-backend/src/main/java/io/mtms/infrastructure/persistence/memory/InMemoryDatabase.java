@@ -1,7 +1,6 @@
 package io.mtms.infrastructure.persistence.memory;
 
 import io.mtms.domain.model.Audit;
-import io.mtms.domain.model.Defects;
 import io.mtms.domain.model.Drift;
 import io.mtms.domain.model.Modules;
 import io.mtms.domain.model.Discussions;
@@ -63,6 +62,11 @@ public class InMemoryDatabase {
   public final List<Work.Leave> leave = new CopyOnWriteArrayList<>();
   public final Map<UUID, Work.Settings> workSettings = new ConcurrentHashMap<>();
   public final List<io.mtms.domain.model.Process.Stage> processStages = new CopyOnWriteArrayList<>();
+  public final List<io.mtms.domain.model.Tickets.Stage> ticketStages = new CopyOnWriteArrayList<>();
+  /** Thread id → the ticket columns of that thread row. */
+  public final Map<UUID, io.mtms.domain.model.Tickets.Ticket> tickets = new ConcurrentHashMap<>();
+  public final List<io.mtms.domain.model.Tickets.Event> ticketEvents = new CopyOnWriteArrayList<>();
+  public final Map<UUID, io.mtms.domain.model.Tickets.Settings> ticketSettings = new ConcurrentHashMap<>();
   public final List<io.mtms.domain.model.Process.Progress> processProgress =
       new CopyOnWriteArrayList<>();
   /** Owner id → the due date a reminder of each kind was last claimed for. */
@@ -79,7 +83,6 @@ public class InMemoryDatabase {
   public final List<Steps.Event> stepEvents = new CopyOnWriteArrayList<>();
   public final List<Steps.Comment> stepComments = new CopyOnWriteArrayList<>();
 
-  public final List<Defects.Defect> defects = new CopyOnWriteArrayList<>();
   public final List<Audit.AuditEntry> audit = new CopyOnWriteArrayList<>();
   public final List<Audit.PlatformAuditEntry> platformAudit = new CopyOnWriteArrayList<>();
   public final List<Audit.DomainEvent> events = new CopyOnWriteArrayList<>();
@@ -105,13 +108,15 @@ public class InMemoryDatabase {
     List.of(
             tenants, users, roles, memberships, invitations, refreshTokens,
             projects, columns, subModules, subActivities, cells, links, runs, library,
-            owners, notifications, workLogs, leave, processStages, processProgress, threads, threadComments, mentions,
+            owners, notifications, workLogs, leave, processStages, processProgress, ticketStages, ticketEvents, threads, threadComments, mentions,
             stepDefinitions, stepLists, stepEntries, stepProgress, stepEvents, stepComments,
-            defects, audit, platformAudit, events,
+            audit, platformAudit, events,
             driftDeliverables, driftObservations, driftReports, driftPromotions)
         .forEach(List::clear);
     configs.clear();
     workSettings.clear();
+    tickets.clear();
+    ticketSettings.clear();
     reminders.clear();
     revisions.clear();
   }

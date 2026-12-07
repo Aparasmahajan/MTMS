@@ -53,7 +53,7 @@ frontend has no polling (see Phase 1 note).
    denied roles get 403 with the right reason, and the UI shows the control disabled with that
    reason. Fix whatever it finds.
 
-## Phase 1 — Team assignments — DONE (uncommitted)
+## Phase 1 — Team assignments — DONE
 
 Built as planned, with these differences and findings:
 
@@ -100,7 +100,7 @@ and `lib/shared/permissions.ts` together.
 both. The column is dropped in a later migration after its values have been shown to admins
 once, so nothing is lost silently.
 
-## Phase 2 — Daily work log, leave, schedule — DONE (uncommitted)
+## Phase 2 — Daily work log, leave, schedule — DONE
 
 Built as planned, with these specifics:
 
@@ -173,7 +173,7 @@ strip, with flags: **slipping** (past due, not done), **quiet** (no entry for N 
 **Notifications.** Assigned to you; due tomorrow; overdue — the last two from a daily
 `@Scheduled` job.
 
-## Phase 2.5 — Process stages and sub-module editing — DONE (uncommitted)
+## Phase 2.5 — Process stages and sub-module editing — DONE
 
 Asked for after Phase 2 ("minor issues"). What was built:
 
@@ -222,7 +222,7 @@ Asked for after Phase 2 ("minor issues"). What was built:
   - the 2 Dec production dump migrated V4→V7 with the CR_AUTOMATION seed correct, and the real
     snapshot and pages render.
 
-## Phase 3 — Tickets (discussions become trackable; Defects merged)
+## Phase 3 — Tickets (discussions become trackable; Defects merged) — DONE (3f33a53)
 
 **Model.** `threads` gain (migration **V7**): `type`
 (`question | issue | delay | redesign | defect`), `stage_id`, `assignee_id`, `severity`,
@@ -246,23 +246,86 @@ the assignee and opener.
 **Permission.** New key `ticket.manage`: move or assign anyone's ticket. Anyone with
 `project.view` opens tickets and comments; the assignee moves their own.
 
-## Phase 4 — Navigation and screens
+**As built.**
 
-- **Top nav:** Overview · Matrix · Schedule · Tickets · My work · Drift, and an admin menu with
-  Configure · Access · Audit.
-- **Overview** takes over from the Pipeline page (removed): stage buckets stay, driven by the
-  same `stageIndex` rule, plus delay analytics (days lost by cause, open tickets by stage,
-  overdue assignments).
-- **Sub-module screen tabs:** Deliverables · Checklist · Team · Timeline · Tickets · Links.
-- **Configure tabs:** Project · Columns & environments · Workflow (pipeline stages, ticket stages,
-  delay causes, work-log settings, leave types) · Checklists · Team & assignments · Wording.
-  Library moves into "Add sub-module".
-- Hard-coded "sub-module" text replaced with the project's own wording (`AppShell.tsx:30`,
-  `audit/page.tsx:95,125`, `pipeline/page.tsx:32`).
+- Migration is **V8** (`V8__tickets.sql`); V7 went to process stages. Ticket columns live on
+  `threads`; `ticket_stages`, `ticket_settings` (delay causes) and `ticket_events` are new.
+  Existing topics become open questions (archived ones Resolved), numbered per project. Each
+  defect is copied to a defect ticket with its description as the first comment, and any name
+  that matched no account kept in that text. Roles holding `defect.assign` get `ticket.manage`;
+  the `defect.*` keys are removed. `defects` stays, unread, for one release.
+- Checked on a copy of the 2 Dec dump through the API (V4 → V8): 3 defects became tickets with
+  the right stages, severities, keys and assignee; admin and sub-admin carry `ticket.manage`.
+- API: `POST /api/v1/tickets`; `PATCH /api/v1/tickets/{id}` (details, `assignee_id`,
+  `stage_id`); `POST|PATCH /api/v1/tickets/stages[/{id}]`; `POST /api/v1/tickets/stages/order`;
+  `PATCH /api/v1/tickets/settings`. `POST /api/v1/discussions/threads` still works and raises a
+  question. Comments and archiving stay on `/api/v1/discussions`. The Defects API is gone.
+- Rules: anyone with `project.view` raises and comments; the opener edits title and fields;
+  assignee or `ticket.manage` moves; `ticket.manage` assigns and sets due dates; `project.config`
+  edits stages and delay causes (at least one open stage always stays; entering a closed stage
+  stamps `resolved_at`, leaving it clears it). A delay needs days and one of the causes; a defect
+  needs a severity and a phase.
+- Notifications (kind `ticket`, link `/tickets?ticket=<id>`): a delay tells the people assigned
+  to its sub-module, sub-activities and module; assignment and stage changes tell the assignee
+  and the opener. Never the person acting.
+- Snapshot: `tickets` (every live ticket, also hanging off modules, sub-modules and
+  sub-activities as `threads`), `config.ticket_stages`, `config.delay_causes`, `ticket_timing`
+  (median days per stage over finished stays). Overdue is worked out on the client.
+- Screens: **Tickets** board (Kanban by stage, drag to move, filters in the URL — module,
+  sub-module, type, assignee, overdue, mine, search — and a drawer from `?ticket=`); `/defects`
+  redirects to `/tickets?type=defect`. Module and sub-module screens list their tickets (open
+  first, closed on request) with the same detail. The sub-module timeline's Now box shows open,
+  overdue and delay tickets, with a "ticket" filter. Configure → Ticket stages and delay causes.
+  The nav tab shows how many of your own tickets are overdue.
+- Tests: `TicketsTest` (21), MySQL `TicketStorage` (4), `tickets.test.ts` (8); e2e ticket trials
+  per role plus types, notifications, closing and the old route — 645/645.
+- Follow-up the same day: a searchable sub-module picker (find any sub-module from its own page;
+  search box on the Matrix; searchable pickers on the work log and tickets). Logging work now asks
+  for module → sub-module → sub-activity; when a sub-module has sub-activities one must be chosen
+  (enforced by the server too), and an entry can be moved to another sub-module its author may log
+  on. e2e 649/649.
+- Follow-up: Pipeline tracks itself (V9 `process_stages.column_keys`, `optional_column_keys`). A
+  process stage can follow deliverable columns (Configure → Process stages → "follow deliverables"):
+  it is then never marked; in progress once any followed cell moves, done when every required one is
+  done or not required (done date and who come from the last cell). Each followed column is
+  required or not required for the stage (not required = moves it, never holds it back). Planned
+  date, note and skip stay manual; marking it by hand is refused (409). Nothing is linked by the
+  migration — links are generic, chosen and changed in Configure.
+- New cell status "Not required" (`notrequired`, tone `na`): every column accepts it (not in the
+  click cycle; picked on the sub-module's deliverables), it is out of both sides of readiness, never
+  "missing", rolls up below done, settles promotion gates and tracked stages; "confirm loaded in
+  prod" leaves it alone.
+- The Pipeline has one column per process stage plus Finished; each sub-module sits at the first
+  unfinished stage after the furthest one reached, and earlier unmarked stages show on the card.
+  Readiness buckets stay as a toggle and as the fallback. The sub-module header shows "at <stage>".
+  Tests: backend 313, frontend 70, e2e 665/665; dump upgrade V4 → V9 clean.
+
+## Phase 4 — Navigation and screens — DONE (uncommitted)
+
+As built (frontend only, no migration):
+- **Top nav:** Overview · My work · Matrix · Pipeline · Schedule · Tickets · Drift, plus an
+  **Admin ▾** menu (Configure · Access · Audit). The "Sub-module" and "Library" tabs are gone.
+  Pipeline stays — the user asked for it to be linked and tracked after this plan was written.
+- **Overview** (`/`): readiness figures as before, plus a delivery block — sub-modules per process
+  stage (late counts, finished bar), days lost to delays by cause, open tickets by stage with
+  overdue counts, overdue assignments. Helpers in `lib/shared/overview.ts` (tested).
+- **Sub-module screen tabs** (`?tab=`): Deliverables (with handover and sub-activities) · Process ·
+  Checklist · Team · Tickets · Timeline (log work, timeline, last run, artifacts) · Links. Counts on
+  the tabs: readiness, stages done, people, open tickets, links.
+- **Configure tabs** (`?tab=`): Project (projects, modules, link types) · Columns & environments
+  (columns, environments, status vocabulary) · Workflow (process stages, ticket stages and delay
+  causes, work-log settings, readiness buckets) · Checklists · Team & assignments · Wording.
+- **Library** became "Add a sub-module": create directly, or clone from the library.
+- Hard-coded "sub-module"/"sub-activity" text on the matrix, audit, schedule, deliverables, process
+  and checklist screens now uses the project's wording.
+- Fix found on the way (user report "adding a key in matrix is not working"): a column name over
+  40 characters made a key the database rejected → 500. The UI now caps the derived key (40, or 24
+  per-environment) and shows it; the server refuses over-long keys, labels and names with 422.
+- Tests: frontend 74, backend 313, e2e 667/667; every screen and tab renders on the real dump.
 
 ## How each phase is built
 
-- Flyway migration per phase (V5–V8), MySQL.
+- Flyway migration per phase (V5–V8: assignments, work log, process stages, tickets), MySQL.
 - Domain rules pure and tested (schedule flags, working-day maths, ticket timing), use cases with
   `actor.require(...)`, `MutationSupport` audit + revision bump, snapshot views.
 - Java tests per use case, plus `JdbcRepositoriesMySqlTest` coverage for new repositories.

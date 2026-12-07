@@ -4,11 +4,13 @@ import type { Snapshot, SubModuleView } from '@/lib/shared/views';
 export interface LoggableSubModule {
   id: string;
   label: string;
+  moduleName: string;
+  name: string;
   subActivities: { id: string; name: string }[];
   steps: { id: string; name: string }[];
 }
 
-function optionOf(subModule: SubModuleView): LoggableSubModule {
+export function optionOf(subModule: SubModuleView): LoggableSubModule {
   const steps = [
     ...subModule.step_lists.flatMap((list) => list.entries),
     ...subModule.sub_activities.flatMap((sub) => sub.step_lists.flatMap((list) => list.entries)),
@@ -17,6 +19,8 @@ function optionOf(subModule: SubModuleView): LoggableSubModule {
   return {
     id: subModule.id,
     label: `${subModule.module_name} · ${subModule.name}`,
+    moduleName: subModule.module_name,
+    name: subModule.name,
     subActivities: subModule.sub_activities.map((sub) => ({ id: sub.id, name: sub.name })),
     steps: steps
       .filter((entry) => (seen.has(entry.id) ? false : (seen.add(entry.id), true)))

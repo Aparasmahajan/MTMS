@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { processDueLine } from '../process';
+import { pipelinePosition, processDueLine } from '../process';
 import type { ProcessStepView } from '../views';
 
 function step(over: Partial<ProcessStepView>): ProcessStepView {
@@ -36,5 +36,34 @@ describe('processDueLine', () => {
     expect(processDueLine(step({ status: 'skipped', planned_date: '2027-01-01', days_late: 0 }), now)).toBe(
       'not applicable',
     );
+  });
+});
+
+describe('pipelinePosition', () => {
+  const steps = (...statuses: ProcessStepView['status'][]) =>
+    statuses.map((status, index) => step({ stage_id: `s${index}`, status }));
+  const at = (...statuses: ProcessStepView['status'][]) => {
+    const position = pipelinePosition(steps(...statuses));
+    return { index: position.index, passed: position.passed.map((s) => s.stage_id) };
+  };
+
+  it('starts at the first stage', () => {
+    expect(at('not_started', 'not_started')).toEqual({ index: 0, passed: [] });
+  });
+
+  it('sits on the stage in progress, and moves past finished ones', () => {
+    expect(at('done', 'in_progress', 'not_started')).toEqual({ index: 1, passed: [] });
+    expect(at('done', 'skipped', 'not_started')).toEqual({ index: 2, passed: [] });
+  });
+
+  it('goes by the furthest stage reached, and names what it skipped over', () => {
+    expect(at('not_started', 'not_started', 'done', 'not_started')).toEqual({ index: 3, passed: ['s0', 's1'] });
+    expect(at('not_started', 'in_progress', 'not_started')).toEqual({ index: 1, passed: ['s0'] });
+  });
+
+  it('is finished once the last stage is done', () => {
+    expect(at('done', 'done')).toEqual({ index: 2, passed: [] });
+    expect(at('not_started', 'done')).toEqual({ index: 2, passed: ['s0'] });
+    expect(pipelinePosition(steps('done')).step).toBeNull();
   });
 });

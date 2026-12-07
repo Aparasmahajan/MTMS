@@ -63,10 +63,21 @@ public class DiscussionUseCases {
    */
   @Transactional
   public UUID openThread(Actor actor, Scope scopeType, UUID scopeId, String topic, String body) {
+    Discussions.Thread thread = createThread(actor, scopeType, scopeId, topic, body);
+    record(actor, thread.projectId(), scopeType, scopeId, "topic raised — " + thread.topic());
+    support.bump(thread.projectId());
+    return thread.id();
+  }
+
+  /**
+   * Writes a thread and its opening comment, with no audit entry and no revision bump — for the
+   * ticket use cases, which record their own.
+   */
+  Discussions.Thread createThread(Actor actor, Scope scopeType, UUID scopeId, String topic, String body) {
     actor.require(PermissionKey.PROJECT_VIEW);
     UUID projectId = actor.projectId();
 
-    String heading = requireText(topic, "A topic needs a title.", 240);
+    String heading = requireText(topic, "A ticket needs a title.", 240);
     requireScope(projectId, scopeType, scopeId);
 
     Discussions.Thread thread =
@@ -78,10 +89,12 @@ public class DiscussionUseCases {
     if (body != null && !body.isBlank()) {
       writeComment(actor, thread.id(), body);
     }
+    return thread;
+  }
 
-    record(actor, projectId, scopeType, scopeId, "topic raised — " + heading);
-    support.bump(projectId);
-    return thread.id();
+  /** The sub-module a thread is about: itself, or a sub-activity's parent. Null for a module. */
+  UUID subModuleOf(UUID projectId, Scope scopeType, UUID scopeId) {
+    return scopeType == Scope.SUB_MODULE ? scopeId : parentOf(projectId, scopeType, scopeId);
   }
 
   @Transactional
@@ -150,9 +163,11 @@ public class DiscussionUseCases {
     UUID projectId = actor.projectId();
     Discussions.Thread thread = requireThread(projectId, threadId);
 
-    if (!actor.userId().equals(thread.createdBy()) && !actor.can(PermissionKey.PROJECT_CONFIG)) {
+    if (!actor.userId().equals(thread.createdBy())
+        && !actor.can(PermissionKey.PROJECT_CONFIG)
+        && !actor.can(PermissionKey.TICKET_MANAGE)) {
       throw ServiceException.forbidden(
-          "Only whoever raised this topic, or an admin, can close it.");
+          "Only whoever raised this ticket, or somebody who manages tickets, can archive it.");
     }
 
     discussions.archiveThread(threadId, Instant.now());
@@ -190,7 +205,7 @@ public class DiscussionUseCases {
    * {@code MTMS_APP_BASE_URL} exists — and the client reading the inbox is already at the right
    * origin. The webhook is the one place it has to be absolute, and it joins the two there.
    */
-  private static String linkTo(Discussions.Thread thread) {
+  static String linkTo(Discussions.Thread thread) {
     return switch (thread.scopeType()) {
       case SUB_MODULE -> "/sub-modules/" + thread.scopeId();
       case MODULE -> "/modules/" + thread.scopeId();

@@ -40,7 +40,7 @@ export default function LibraryPage() {
   async function create() {
     if (!name.trim()) return;
     if (!moduleName) {
-      setNotice('This project has no modules yet. Add one on the Configure screen first.');
+      setNotice(`This project has no ${words.module.lowerMany} yet. Add one on Configure → Project first.`);
       return;
     }
     const meta = await runWork(() =>
@@ -61,13 +61,13 @@ export default function LibraryPage() {
   return (
     <div className="page page-narrow">
       <PageTitle
-        title="Sub-module library"
-        lede="A sub-module is a module plus an activity, built once. Clone it into a project and its own tracking starts from scratch — the library entry is not affected."
+        title={`Add a ${words.subModule.lower}`}
+        lede={`Create a new ${words.subModule.lower} directly, or clone one from the library below — a ${words.subModule.lower} built once and shared between projects. A clone starts its own tracking from scratch; the library entry is not affected.`}
       />
 
       <Blueprint style={{ marginBottom: 'var(--space-6)' }}>
         <div className="kicker" style={{ letterSpacing: '.13em', marginBottom: 'var(--space-3)' }}>
-          Not in the library — create it directly
+          Create a new {words.subModule.lower}
         </div>
         <form
           onSubmit={(event) => {
@@ -81,7 +81,7 @@ export default function LibraryPage() {
             style={{ width: 130 }}
             value={moduleName}
             onChange={(event) => setModuleName(event.target.value)}
-            aria-label="Module"
+            aria-label={words.module.one}
           >
             {moduleNames.map((type) => (
               <option key={type} value={type}>
@@ -125,19 +125,22 @@ export default function LibraryPage() {
         </form>
         <div style={{ marginTop: 'var(--space-3)', fontSize: 12, color: 'var(--color-neutral-700)', textWrap: 'pretty' }}>
           {canCreate
-            ? 'Every cell starts blank. The module and the activity name together are the sub-module’s identity, so the same pair cannot be tracked twice in one project. Tick the box only if other projects should be able to clone it.'
+            ? `Every cell starts blank. The ${words.module.lower} and the name together are the ${words.subModule.lower}’s identity, so the same pair cannot be tracked twice in one project. Tick the box only if other projects should be able to clone it.`
             : reasonFor('module.create')}
         </div>
       </Blueprint>
 
+      <div className="kicker" style={{ letterSpacing: '.13em', marginBottom: 'var(--space-3)' }}>
+        Or clone one from the library
+      </div>
       <div className="bordered" style={{ overflowX: 'auto' }}>
         <table className="table">
           <thead>
             <tr>
-              <th>Module</th>
-              <th>Activity</th>
+              <th>{words.module.one}</th>
+              <th>{words.subModule.one}</th>
               <th>Version</th>
-              <th>SubActivities</th>
+              <th>{words.subActivity.many}</th>
               <th>Used in</th>
               <th>Here</th>
               <th />
@@ -155,8 +158,8 @@ export default function LibraryPage() {
                 </td>
                 <td style={{ fontSize: 12, color: 'var(--color-neutral-700)', whiteSpace: 'nowrap' }}>
                   {entry.sub_activity_count
-                    ? `${entry.sub_activity_count} sub-activities`
-                    : 'no sub-activities'}
+                    ? `${entry.sub_activity_count} ${entry.sub_activity_count === 1 ? words.subActivity.lower : words.subActivity.lowerMany}`
+                    : `no ${words.subActivity.lowerMany}`}
                 </td>
                 <td style={{ fontSize: 12, color: 'var(--color-neutral-700)', whiteSpace: 'nowrap' }}>
                   {entry.used_in_projects} {entry.used_in_projects === 1 ? 'project' : 'projects'}
@@ -198,8 +201,8 @@ export default function LibraryPage() {
 
       <div style={{ marginTop: 'var(--space-3)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
         A clone starts with an empty deliverable row, so every gap shows as a blank rather than as a
-        status nobody set. If the module is new to this project it is added to the project&apos;s
-        modules.
+        status nobody set. If the {words.module.lower} is new to this project it is added to the
+        project&apos;s {words.module.lowerMany}.
       </div>
     </div>
   );

@@ -77,8 +77,8 @@ public final class Audit {
   public enum DomainEventName {
     CELL_CHANGED("cell.changed"),
     MODULE_CLOSED("module.closed"),
-    DEFECT_RAISED("defect.raised"),
-    DEFECT_TRANSITIONED("defect.transitioned"),
+    TICKET_OPENED("ticket.opened"),
+    TICKET_MOVED("ticket.moved"),
     DEPLOYMENT_CONFIRMED("deployment.confirmed"),
     USER_INVITED("user.invited");
 

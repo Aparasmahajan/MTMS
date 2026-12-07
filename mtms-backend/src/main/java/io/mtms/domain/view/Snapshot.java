@@ -22,7 +22,11 @@ public record Snapshot(
     Views.ConfigView config,
     List<Views.SubModuleView> subModules,
     List<Views.AuditView> audit,
-    List<Views.DefectView> defects,
+    /**
+     * Every live ticket in the project, newest first, for the board. The same views also hang off
+     * the module, sub-module and sub-activity they are on.
+     */
+    List<Views.ThreadView> tickets,
     List<Views.LibraryView> library,
     List<Views.RoleView> roles,
     List<Views.OrgUserView> users,
@@ -64,7 +68,9 @@ public record Snapshot(
      * the cache key already allows for: it includes the user.
      */
     List<Views.AssignmentView> myWork,
-    Views.WorkView work) {
+    Views.WorkView work,
+    /** Time in each ticket stage, from the stage history. */
+    List<Views.TicketTimingView> ticketTiming) {
 
   /**
    * @param permissions this user's effective permissions in <em>this</em> project. The client

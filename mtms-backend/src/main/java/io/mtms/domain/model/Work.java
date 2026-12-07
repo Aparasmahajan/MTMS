@@ -117,8 +117,15 @@ public final class Work {
     public Log edited(
         UUID subActivity, UUID stepEntry, LocalDate date, BigDecimal newHours, String newSummary,
         String newBlocker, Instant at) {
+      return edited(subModuleId, subActivity, stepEntry, date, newHours, newSummary, newBlocker, at);
+    }
+
+    /** The same, moved to another sub-module: an entry filed on the wrong one can be put right. */
+    public Log edited(
+        UUID subModule, UUID subActivity, UUID stepEntry, LocalDate date, BigDecimal newHours,
+        String newSummary, String newBlocker, Instant at) {
       return new Log(
-          id, projectId, userId, subModuleId, subActivity, stepEntry, date, newHours, newSummary,
+          id, projectId, userId, subModule, subActivity, stepEntry, date, newHours, newSummary,
           newBlocker, createdAt, at);
     }
 

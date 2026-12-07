@@ -5,6 +5,7 @@ import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, EmptyRow, SectionHeading } from '@/components/primitives';
 import { workOf } from '@/lib/shared/schedule';
 import { PROCESS_STATUS_LABEL } from '@/lib/shared/process';
+import { isOverdue, openTicketsOn, ticketLabel, todayIso } from '@/lib/shared/tickets';
 import { KIND_LABEL, collapseRepeats, timelineItems, type TimelineItem, type TimelineKind } from '@/lib/shared/timeline';
 import type { SubModuleView } from '@/lib/shared/views';
 
@@ -52,9 +53,10 @@ export function Timeline({ subModule }: { subModule: SubModuleView }) {
   const process = subModule.process ?? [];
   const current = process.find((step) => step.status !== 'done' && step.status !== 'skipped');
   const lateStages = process.filter((step) => step.days_late > 0 && step.status !== 'done');
-  const openDefects = snapshot.defects.filter(
-    (defect) => defect.sub_module_id === subModule.id && defect.status !== 'Fixed',
-  );
+  const openTickets = openTicketsOn(snapshot.tickets, subModule.id);
+  const today = todayIso();
+  const overdueTickets = openTickets.filter((ticket) => isOverdue(ticket, today));
+  const delays = openTickets.filter((ticket) => ticket.type === 'delay');
   const people = subModule.owners.flatMap((group) => group.people);
   const active = people.filter((person) => person.status === 'active').map((person) => person.display_name);
   const blockers = workOf(snapshot)
@@ -95,13 +97,22 @@ export function Timeline({ subModule }: { subModule: SubModuleView }) {
         ? `${people.length} assigned, nobody started`
         : 'nobody assigned',
   });
-  if (openDefects.length) {
+  if (openTickets.length) {
     nowRows.push({
-      label: 'Defects',
-      value: `${openDefects.length} open — ${openDefects
+      label: 'Tickets',
+      value: `${openTickets.length} open${overdueTickets.length ? `, ${overdueTickets.length} overdue` : ''} — ${openTickets
         .slice(0, 2)
-        .map((defect) => defect.description)
+        .map((ticket) => `${ticketLabel(ticket)} ${ticket.topic}`)
         .join('; ')}`,
+      tone: overdueTickets.length || openTickets.some((ticket) => ticket.type === 'defect') ? 'danger' : undefined,
+    });
+  }
+  if (delays.length) {
+    nowRows.push({
+      label: 'Delays',
+      value: delays
+        .map((ticket) => `${ticket.delay_days ?? 0}d ${ticket.cause ?? ''} (${ticketLabel(ticket)})`)
+        .join(', '),
       tone: 'danger',
     });
   }

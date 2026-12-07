@@ -130,7 +130,7 @@ public final class PromotionGate {
                         module.cells().stream()
                             .filter(cell -> cell.columnKey().equals(columnKey))
                             .findFirst()
-                            .map(cell -> StatusVocabulary.toneOf(cell.status()) != StatusVocabulary.Tone.DONE)
+                            .map(cell -> !StatusVocabulary.isSettled(cell.status()))
                             .orElse(true))
                 .count();
 

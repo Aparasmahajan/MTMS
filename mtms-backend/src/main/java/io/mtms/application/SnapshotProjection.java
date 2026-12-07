@@ -2,6 +2,7 @@ package io.mtms.application;
 
 import io.mtms.application.port.AccessData;
 import io.mtms.application.port.ProjectData;
+import io.mtms.application.port.TicketData;
 import io.mtms.domain.DriftAnalysis;
 import io.mtms.domain.PermissionKey;
 import io.mtms.domain.PromotionGate;
@@ -9,7 +10,6 @@ import io.mtms.domain.StepGate;
 import io.mtms.domain.Timing;
 import io.mtms.domain.StatusVocabulary;
 import io.mtms.domain.model.Audit;
-import io.mtms.domain.model.Defects;
 import io.mtms.domain.model.Drift;
 import io.mtms.domain.model.Discussions;
 import io.mtms.domain.model.Modules;
@@ -19,6 +19,7 @@ import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Scope;
 import io.mtms.domain.model.Steps;
 import io.mtms.domain.model.Tenancy;
+import io.mtms.domain.model.Tickets;
 import io.mtms.domain.model.Work;
 import io.mtms.domain.view.DriftViews;
 import io.mtms.domain.view.Snapshot;
@@ -93,13 +94,14 @@ public final class SnapshotProjection {
     StepContext stepContext = stepContext(actor, access);
 
     Map<String, Modules.Cell> cellIndex = indexCells(data.cells());
+    TicketIndex tickets = ticketIndex(actor, data, access);
     List<Views.SubModuleView> subModules =
         data.subModules().stream()
             .map(
                 module ->
                     subModuleView(
                         module, data, access, columns, activeColumns, countedColumns, cellIndex,
-                        stepContext, actor.userId()))
+                        stepContext, tickets))
             .toList();
 
     Map<UUID, String> subModuleLabels = new HashMap<>();
@@ -116,10 +118,10 @@ public final class SnapshotProjection {
             data.vocabulary().subModule(),
             data.vocabulary().subActivity()),
         projectSummaries(actor, access, allProjects, subModuleCounts),
-        configView(data, access, columns, subModules, actor.userId()),
+        configView(data, access, columns, subModules, tickets),
         subModules,
         auditViews(data.audit(), subModuleLabels),
-        defectViews(data.defects(), subModuleLabels),
+        tickets.board(),
         libraryViews(data.library(), data.subModules()),
         roleViews(access),
         userViews(actor, access, data.tenant(), allProjects),
@@ -146,7 +148,8 @@ public final class SnapshotProjection {
         timingViews(data, activeColumns),
         stepTimingViews(data),
         myWork(data, access, subModules, actor.userId()),
-        workView(data, access, actor));
+        workView(data, access, actor),
+        tickets.timing());
   }
 
   /**
@@ -362,7 +365,7 @@ public final class SnapshotProjection {
       List<Projects.DeliverableColumn> countedColumns,
       Map<String, Modules.Cell> cellIndex,
       StepContext stepContext,
-      UUID actorId) {
+      TicketIndex tickets) {
 
     List<Modules.SubActivity> subs = data.subActivitiesOf(module.id());
 
@@ -398,7 +401,7 @@ public final class SnapshotProjection {
                       cells,
                       stepListViews(data, stepContext, Scope.SUB_ACTIVITY, subActivity.id()),
                       ownerViews(data, access, Scope.SUB_ACTIVITY, subActivity.id()),
-                      threadViews(data, actorId, Scope.SUB_ACTIVITY, subActivity.id()));
+                      threadViews(data, tickets, Scope.SUB_ACTIVITY, subActivity.id()));
                 })
             .toList();
 
@@ -442,10 +445,7 @@ public final class SnapshotProjection {
         percent,
         StatusVocabulary.stageIndex(percent, data.config().stages().size()),
         countedColumns.stream()
-            .filter(
-                column ->
-                    StatusVocabulary.toneOf(statusIn(cells, column.key()))
-                        != StatusVocabulary.Tone.DONE)
+            .filter(column -> !StatusVocabulary.isSettled(statusIn(cells, column.key())))
             .map(Projects.DeliverableColumn::displayLabel)
             .toList(),
         (int)
@@ -461,12 +461,12 @@ public final class SnapshotProjection {
             .toList(),
         stepListViews(data, stepContext, Scope.SUB_MODULE, module.id()),
         ownerViews(data, access, Scope.SUB_MODULE, module.id()),
-        threadViews(data, actorId, Scope.SUB_MODULE, module.id()),
+        threadViews(data, tickets, Scope.SUB_MODULE, module.id()),
         run.map(
                 value ->
                     new Views.RunView(value.childReqId(), value.phases(), value.artifacts()))
             .orElse(null),
-        processViews(module, subs, data, stepContext));
+        processViews(module, subs, data, stepContext, activeColumns, cellIndex));
   }
 
   /** Every active stage on one sub-module, with the reader's right to mark each. */
@@ -474,13 +474,19 @@ public final class SnapshotProjection {
       Modules.SubModule module,
       List<Modules.SubActivity> subs,
       ProjectData data,
-      StepContext context) {
+      StepContext context,
+      List<Projects.DeliverableColumn> activeColumns,
+      Map<String, Modules.Cell> cellIndex) {
 
     List<io.mtms.domain.model.Process.Stage> stages = data.process().activeStages();
     if (stages.isEmpty()) {
       return List.of();
     }
     java.time.LocalDate today = java.time.LocalDate.now();
+    Set<String> live =
+        activeColumns.stream()
+            .map(Projects.DeliverableColumn::key)
+            .collect(java.util.stream.Collectors.toSet());
     boolean open = !module.isClosed();
     boolean assigned = open && isAssigned(context.userId(), module, subs, data);
     return stages.stream()
@@ -488,6 +494,25 @@ public final class SnapshotProjection {
             stage -> {
               io.mtms.domain.model.Process.Progress progress =
                   data.process().progressOf(module.projectId(), module.id(), stage.id());
+              List<String> tracked = stage.trackedKeys(live);
+              if (!tracked.isEmpty()) {
+                // The cells it follows: on each sub-activity when there are any (the sub-module
+                // row is then a roll-up and stores nothing), otherwise on the sub-module itself.
+                List<Modules.Cell> required = new java.util.ArrayList<>();
+                List<Modules.Cell> optional = new java.util.ArrayList<>();
+                for (String key : tracked) {
+                  List<Modules.Cell> into = stage.requires(key) ? required : optional;
+                  if (subs.isEmpty()) {
+                    into.add(statusOf(cellIndex, module.id(), null, key));
+                  } else {
+                    subs.forEach(sub -> into.add(statusOf(cellIndex, module.id(), sub.id(), key)));
+                  }
+                }
+                progress =
+                    progress.tracked(
+                        io.mtms.domain.model.Process.track(
+                            required, optional, java.time.ZoneId.systemDefault()));
+              }
               boolean canMark =
                   open
                       && (context.manager()
@@ -508,7 +533,8 @@ public final class SnapshotProjection {
                   progress.updatedBy(),
                   iso(progress.updatedAt()),
                   progress.daysLate(today),
-                  canMark);
+                  canMark,
+                  !tracked.isEmpty());
             })
         .toList();
   }
@@ -714,7 +740,7 @@ public final class SnapshotProjection {
       AccessData access,
       List<Projects.DeliverableColumn> columns,
       List<Views.SubModuleView> subModules,
-      UUID readerId) {
+      TicketIndex tickets) {
 
     List<Views.ColumnView> columnViews =
         columns.stream()
@@ -726,14 +752,18 @@ public final class SnapshotProjection {
 
     return new Views.ConfigView(
         columnViews,
-        moduleViews(data, access, subModules, readerId),
+        moduleViews(data, access, subModules, tickets),
         data.config().moduleNames(),
         data.config().stages(),
         data.config().owners(),
         data.config().linkTypes(),
         data.config().environments(),
         DEFECT_PHASES,
-        processStageViews(data, access));
+        processStageViews(data, access),
+        tickets.stages(),
+        data.tickets().settings() == null
+            ? Tickets.DEFAULT_DELAY_CAUSES
+            : data.tickets().settings().delayCauses());
   }
 
   private static List<Views.ProcessStageView> processStageViews(ProjectData data, AccessData access) {
@@ -753,7 +783,9 @@ public final class SnapshotProjection {
                     stage.roleId() == null ? null : stage.roleId().toString(),
                     stage.roleId() == null ? null : names.get(stage.roleId()),
                     stage.orderIndex(),
-                    stage.isArchived()))
+                    stage.isArchived(),
+                    stage.columnKeys(),
+                    stage.optionalKeys()))
         .toList();
   }
 
@@ -763,20 +795,109 @@ public final class SnapshotProjection {
    * <p>Whole threads rather than a count plus a fetch. A discussion on one sub-module is a
    * handful of comments, and the alternative is a request per thread the moment somebody opens
    * the screen — which is the N+1 this projection exists to avoid, for a saving of nothing.
+   * Built once in {@link #ticketIndex}; this only picks out the ones on {@code scopeId}.
    */
   private static List<Views.ThreadView> threadViews(
-      ProjectData data, UUID readerId, Scope scopeType, UUID scopeId) {
+      ProjectData data, TicketIndex tickets, Scope scopeType, UUID scopeId) {
+    return data.discussions().threadsOn(scopeType, scopeId).stream()
+        .map(thread -> tickets.byThread().get(thread.id()))
+        .filter(java.util.Objects::nonNull)
+        .toList();
+  }
 
-    List<Discussions.Thread> threads = data.discussions().threadsOn(scopeType, scopeId);
-    if (threads.isEmpty()) {
-      return List.of();
-    }
+  /**
+   * Every live thread as a ticket, the stages with their counts, and time in each stage.
+   *
+   * @param byThread every live thread's view, for the module, sub-module and sub-activity lists.
+   * @param board the same views, newest first.
+   */
+  private record TicketIndex(
+      Map<UUID, Views.ThreadView> byThread,
+      List<Views.ThreadView> board,
+      List<Views.TicketStageView> stages,
+      List<Views.TicketTimingView> timing) {}
 
-    return threads.stream()
-        .map(
+  private TicketIndex ticketIndex(Actor actor, ProjectData data, AccessData access) {
+    TicketData ticketData = data.tickets();
+    List<Tickets.Stage> ordered = ticketData.orderedStages();
+    Map<UUID, Tickets.Stage> stagesById = ticketData.stagesById();
+    // A thread with no stage yet — raised before tickets, or on a store that has not numbered
+    // it — sits in the first open stage, which is where the server puts it the moment it is
+    // touched.
+    Tickets.Stage firstOpen =
+        ordered.stream()
+            .filter(stage -> !stage.isArchived() && stage.category() == Tickets.Category.OPEN)
+            .findFirst()
+            .orElse(ordered.isEmpty() ? null : ordered.get(0));
+
+    Map<UUID, Tickets.Ticket> ticketsByThread = new HashMap<>();
+    ticketData.tickets().forEach(ticket -> ticketsByThread.put(ticket.threadId(), ticket));
+    Map<UUID, List<Views.TicketEventView>> history = new HashMap<>();
+    ticketData.events().stream()
+        .sorted(Comparator.comparing(Tickets.Event::at))
+        .forEach(
+            event ->
+                history
+                    .computeIfAbsent(event.threadId(), key -> new ArrayList<>())
+                    .add(
+                        new Views.TicketEventView(
+                            event.id().toString(),
+                            event.kind().wire(),
+                            event.what(),
+                            event.byName(),
+                            iso(event.at()))));
+    List<Tickets.Spell> spells = Tickets.spells(ticketData.events());
+    Map<UUID, Instant> inStageSince = new HashMap<>();
+    spells.stream()
+        .filter(spell -> spell.end() == null)
+        .forEach(spell -> inStageSince.put(spell.threadId(), spell.start()));
+
+    Map<UUID, String> userNames = new HashMap<>();
+    access.users().forEach(user -> userNames.put(user.id(), user.displayName()));
+    Map<UUID, Modules.SubModule> subModules = new HashMap<>();
+    data.subModules().forEach(module -> subModules.put(module.id(), module));
+    Map<UUID, Modules.SubActivity> subActivities = new HashMap<>();
+    data.subActivities().forEach(sub -> subActivities.put(sub.id(), sub));
+    Map<UUID, String> moduleNames = new HashMap<>();
+    data.config().modules().forEach(module -> moduleNames.put(module.id(), module.name()));
+
+    Map<UUID, List<Discussions.Comment>> commentsByThread = new HashMap<>();
+    data.discussions().comments().stream()
+        .filter(comment -> comment.archivedAt() == null)
+        .sorted(Comparator.comparing(Discussions.Comment::createdAt))
+        .forEach(
+            comment ->
+                commentsByThread.computeIfAbsent(comment.threadId(), key -> new ArrayList<>()).add(comment));
+    Map<UUID, Set<UUID>> mentionsByComment = new HashMap<>();
+    data.discussions()
+        .mentions()
+        .forEach(
+            mention ->
+                mentionsByComment
+                    .computeIfAbsent(mention.commentId(), key -> new HashSet<>())
+                    .add(mention.userId()));
+
+    UUID reader = actor.userId();
+    boolean manager = actor.can(PermissionKey.TICKET_MANAGE);
+    boolean configures = actor.can(PermissionKey.PROJECT_CONFIG);
+    Map<UUID, Integer> perStage = new HashMap<>();
+    Map<UUID, Views.ThreadView> byThread = new LinkedHashMap<>();
+
+    data.discussions().threads().stream()
+        .filter(thread -> !thread.isArchived())
+        .sorted(Comparator.comparing(Discussions.Thread::createdAt).reversed())
+        .forEach(
             thread -> {
+              Tickets.Ticket ticket = ticketsByThread.get(thread.id());
+              Tickets.Stage found =
+                  ticket == null || ticket.stageId() == null ? null : stagesById.get(ticket.stageId());
+              Tickets.Stage stage = found == null ? firstOpen : found;
+              if (stage != null) {
+                perStage.merge(stage.id(), 1, Integer::sum);
+              }
+
               List<Views.ThreadCommentView> comments =
-                  data.discussions().commentsOn(thread.id()).stream()
+                  commentsByThread.getOrDefault(thread.id(), List.of()).stream()
                       .map(
                           comment ->
                               new Views.ThreadCommentView(
@@ -784,20 +905,120 @@ public final class SnapshotProjection {
                                   comment.authorName(),
                                   comment.body(),
                                   iso(comment.createdAt()),
-                                  readerId.equals(comment.authorId()),
-                                  data.discussions().mentionedIn(comment.id()).contains(readerId)))
+                                  reader.equals(comment.authorId()),
+                                  mentionsByComment.getOrDefault(comment.id(), Set.of()).contains(reader)))
                       .toList();
 
-              return new Views.ThreadView(
-                  thread.id().toString(),
-                  thread.topic(),
-                  thread.createdByName(),
-                  iso(thread.createdAt()),
-                  readerId.equals(thread.createdBy()),
-                  comments.stream().anyMatch(Views.ThreadCommentView::mentionsMe),
-                  comments);
-            })
-        .toList();
+              String scopeLabel;
+              String moduleName;
+              UUID subModuleId;
+              switch (thread.scopeType()) {
+                case SUB_MODULE -> {
+                  Modules.SubModule module = subModules.get(thread.scopeId());
+                  scopeLabel = module == null ? "—" : module.label();
+                  moduleName = module == null ? null : module.moduleName();
+                  subModuleId = thread.scopeId();
+                }
+                case SUB_ACTIVITY -> {
+                  Modules.SubActivity sub = subActivities.get(thread.scopeId());
+                  Modules.SubModule module = sub == null ? null : subModules.get(sub.subModuleId());
+                  scopeLabel =
+                      sub == null ? "—" : (module == null ? "" : module.label() + " · ") + sub.name();
+                  moduleName = module == null ? null : module.moduleName();
+                  subModuleId = sub == null ? null : sub.subModuleId();
+                }
+                default -> {
+                  scopeLabel = moduleNames.getOrDefault(thread.scopeId(), "—");
+                  moduleName = moduleNames.get(thread.scopeId());
+                  subModuleId = null;
+                }
+              }
+
+              UUID assigneeId = ticket == null ? null : ticket.assigneeId();
+              String key = ticket == null ? null : ticket.ticketKey();
+              boolean opener = reader.equals(thread.createdBy());
+              byThread.put(
+                  thread.id(),
+                  new Views.ThreadView(
+                      thread.id().toString(),
+                      thread.topic(),
+                      thread.createdByName(),
+                      iso(thread.createdAt()),
+                      opener,
+                      comments.stream().anyMatch(Views.ThreadCommentView::mentionsMe),
+                      comments,
+                      ticket == null ? 0 : ticket.number(),
+                      ticket == null ? Tickets.Type.QUESTION.wire() : ticket.type().wire(),
+                      stage == null ? null : stage.id().toString(),
+                      stage == null ? null : stage.label(),
+                      stage == null ? Tickets.Category.OPEN.wire() : stage.category().wire(),
+                      assigneeId == null ? null : assigneeId.toString(),
+                      assigneeId == null ? null : userNames.getOrDefault(assigneeId, "Former member"),
+                      ticket == null ? null : ticket.severity(),
+                      ticket == null || ticket.dueDate() == null ? null : ticket.dueDate().toString(),
+                      ticket == null ? null : iso(ticket.resolvedAt()),
+                      ticket == null ? null : ticket.delayDays(),
+                      ticket == null ? null : ticket.cause(),
+                      key,
+                      key == null || key.isBlank() ? null : ticketBaseUrl + "/" + key,
+                      ticket == null ? null : ticket.childReqId(),
+                      ticket == null ? null : ticket.phase(),
+                      iso(inStageSince.getOrDefault(thread.id(), thread.createdAt())),
+                      thread.scopeType().wire(),
+                      thread.scopeId().toString(),
+                      scopeLabel,
+                      moduleName,
+                      subModuleId == null ? null : subModuleId.toString(),
+                      manager || (assigneeId != null && reader.equals(assigneeId)),
+                      manager,
+                      manager || opener,
+                      manager || opener || configures,
+                      history.getOrDefault(thread.id(), List.of())));
+            });
+
+    List<Views.TicketStageView> stageViews =
+        ordered.stream()
+            .map(
+                stage ->
+                    new Views.TicketStageView(
+                        stage.id().toString(),
+                        stage.label(),
+                        stage.category().wire(),
+                        stage.orderIndex(),
+                        stage.isArchived(),
+                        perStage.getOrDefault(stage.id(), 0)))
+            .toList();
+
+    // Finished stays only: a ticket still sitting in a stage has not said how long that stage
+    // takes, and counting it as "so far" would make a stage look quicker the more is stuck in it.
+    Map<UUID, List<Double>> finished = new HashMap<>();
+    spells.stream()
+        .filter(spell -> spell.end() != null && byThread.containsKey(spell.threadId()))
+        .forEach(
+            spell ->
+                finished.computeIfAbsent(spell.stageId(), key -> new ArrayList<>()).add(spell.days(spell.end())));
+    List<Views.TicketTimingView> timing =
+        ordered.stream()
+            .filter(
+                stage ->
+                    !stage.isArchived()
+                        || perStage.containsKey(stage.id())
+                        || finished.containsKey(stage.id()))
+            .map(
+                stage -> {
+                  List<Double> days = finished.getOrDefault(stage.id(), List.of());
+                  Double median = Tickets.median(days);
+                  return new Views.TicketTimingView(
+                      stage.id().toString(),
+                      stage.label(),
+                      stage.category().wire(),
+                      median == null ? null : Math.round(median * 10) / 10.0,
+                      days.size(),
+                      perStage.getOrDefault(stage.id(), 0));
+                })
+            .toList();
+
+    return new TicketIndex(byThread, List.copyOf(byThread.values()), stageViews, timing);
   }
 
   /**
@@ -878,7 +1099,7 @@ public final class SnapshotProjection {
    * own: every counted deliverable done.
    */
   private static List<Views.ModuleView> moduleViews(
-      ProjectData data, AccessData access, List<Views.SubModuleView> subModules, UUID readerId) {
+      ProjectData data, AccessData access, List<Views.SubModuleView> subModules, TicketIndex tickets) {
 
     return data.config().modules().stream()
         .map(
@@ -901,7 +1122,7 @@ public final class SnapshotProjection {
                           Math.round(
                               rows.stream().mapToInt(Views.SubModuleView::readiness).average().orElse(0)),
                   ownerViews(data, access, Scope.MODULE, module.id()),
-                  threadViews(data, readerId, Scope.MODULE, module.id()));
+                  threadViews(data, tickets, Scope.MODULE, module.id()));
             })
         .toList();
   }
@@ -919,6 +1140,7 @@ public final class SnapshotProjection {
             .filter(cell -> cell.columnKey().equals(column.key()))
             .filter(cell -> !StatusVocabulary.BLANK.equals(cell.status()))
             .filter(cell -> !column.allowed().contains(cell.status()))
+            .filter(cell -> !StatusVocabulary.NOT_REQUIRED.equals(cell.status()))
             .count();
   }
 
@@ -939,29 +1161,6 @@ public final class SnapshotProjection {
                     entry.what(),
                     entry.who(),
                     iso(entry.at())))
-        .toList();
-  }
-
-  private List<Views.DefectView> defectViews(
-      List<Defects.Defect> defects, Map<UUID, String> subModuleLabels) {
-    return defects.stream()
-        .sorted(Comparator.comparing(Defects.Defect::createdAt).reversed())
-        .map(
-            defect ->
-                new Views.DefectView(
-                    defect.id().toString(),
-                    defect.subModuleId().toString(),
-                    subModuleLabels.getOrDefault(defect.subModuleId(), "—"),
-                    defect.phase().wire(),
-                    defect.ticketKey(),
-                    defect.ticketKey().isEmpty() ? "" : ticketBaseUrl + "/" + defect.ticketKey(),
-                    defect.childReqId(),
-                    defect.severity().wire(),
-                    defect.description(),
-                    defect.raisedBy(),
-                    defect.assignee(),
-                    defect.status().wire(),
-                    iso(defect.createdAt())))
         .toList();
   }
 

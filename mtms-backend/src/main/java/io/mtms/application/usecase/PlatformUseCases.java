@@ -68,6 +68,14 @@ public class PlatformUseCases {
   private final MtmsProperties properties;
   private final MutationSupport support;
 
+  private io.mtms.application.port.TicketRepository tickets;
+
+  /** Optional so that tests building this by hand need not care; every project gets default ticket stages. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setTicketRepository(io.mtms.application.port.TicketRepository tickets) {
+    this.tickets = tickets;
+  }
+
   public PlatformUseCases(
       AccessRepository access,
       ProjectRepository projects,
@@ -409,6 +417,10 @@ public class PlatformUseCases {
             Instant.now());
 
     projects.insert(project);
+    if (tickets != null) {
+      io.mtms.domain.model.Tickets.defaultStages(project.id(), java.time.Instant.now())
+          .forEach(tickets::insertStage);
+    }
 
     recordPlatform(
         actor,

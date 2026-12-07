@@ -3,7 +3,6 @@ import type {
   AuditScope,
   DefectPhase,
   DefectSeverity,
-  DefectStatus,
   DeliverableColumn,
   Environment,
   DriftVerdict,
@@ -112,6 +111,11 @@ export interface ProcessStepView {
   days_late: number;
   /** Whether the reader may change status, done date and note. Planning needs assignment.manage. */
   can_mark: boolean;
+  /**
+   * The status is read off deliverable cells (the stage follows columns), not marked by hand.
+   * Only the planned date, the note and "skipped" are then set by people.
+   */
+  tracked?: boolean;
 }
 
 /** A process stage as the project admin configures it. */
@@ -123,6 +127,10 @@ export interface ProcessStageView {
   role_name?: string | null;
   order_index: number;
   archived: boolean;
+  /** The deliverable columns it follows; empty when marked by hand. */
+  column_keys?: string[];
+  /** The followed columns not required for it to be done: they only move it to in progress. */
+  optional_column_keys?: string[];
 }
 
 export interface AuditView {
@@ -137,22 +145,6 @@ export interface AuditView {
   what: string;
   who: string;
   at: string;
-}
-
-export interface DefectView {
-  id: string;
-  sub_module_id: string;
-  sub_module_label: string;
-  phase: DefectPhase;
-  ticket_key: string;
-  ticket_url: string;
-  child_req_id: string;
-  severity: DefectSeverity;
-  description: string;
-  raised_by: string;
-  assignee: string | null;
-  status: DefectStatus;
-  created_at: string;
 }
 
 export interface LibraryView {
@@ -354,7 +346,8 @@ export interface NotificationView {
     | 'account'
     | 'assignment'
     | 'assignment.due'
-    | 'assignment.overdue';
+    | 'assignment.overdue'
+    | 'ticket';
   title: string;
   body: string;
   link: string;
@@ -425,6 +418,24 @@ export interface ThreadCommentView {
   mentions_me: boolean;
 }
 
+export type TicketType = 'question' | 'issue' | 'delay' | 'redesign' | 'defect';
+export type TicketCategory = 'open' | 'active' | 'closed';
+
+export interface TicketEventView {
+  id: string;
+  kind: 'created' | 'stage' | 'assign' | 'edit';
+  what: string;
+  by?: string;
+  at: string;
+}
+
+/**
+ * One topic, with everything said on it — and, since every topic is a ticket, its type, stage
+ * and assignee. Optional fields are absent rather than null on the wire.
+ *
+ * Lateness is not sent: a cached snapshot can outlive a midnight. Work it out with
+ * `isOverdue` from `due_date` and `stage_category`.
+ */
 export interface ThreadView {
   id: string;
   topic: string;
@@ -433,6 +444,60 @@ export interface ThreadView {
   mine: boolean;
   mentions_me: boolean;
   comments: ThreadCommentView[];
+  /** The project's running number, "#12". 0 for a topic not numbered yet. */
+  number: number;
+  type: TicketType;
+  stage_id?: string;
+  stage_label?: string;
+  stage_category: TicketCategory;
+  assignee_id?: string;
+  assignee_name?: string;
+  severity?: DefectSeverity;
+  due_date?: string;
+  resolved_at?: string;
+  delay_days?: number;
+  cause?: string;
+  ticket_key?: string;
+  ticket_url?: string;
+  child_req_id?: string;
+  phase?: DefectPhase;
+  /** When it entered the stage it is in now. */
+  in_stage_since?: string;
+  scope_type: 'module' | 'sub_module' | 'sub_activity';
+  scope_id: string;
+  /** "SBC · 5_SIP_FILTER · Activity", or the module's name. */
+  scope_label: string;
+  module_name?: string;
+  /** The sub-module it is on, directly or through a sub-activity. Absent on a module. */
+  sub_module_id?: string;
+  /** The `can_*` flags only disable controls; the server re-checks every one. */
+  can_move: boolean;
+  can_assign: boolean;
+  can_edit: boolean;
+  can_archive: boolean;
+  /** Every stage change, assignment and edit, oldest first. */
+  history: TicketEventView[];
+}
+
+/** A ticket stage as the admin configures it. */
+export interface TicketStageView {
+  id: string;
+  label: string;
+  category: TicketCategory;
+  order_index: number;
+  archived: boolean;
+  /** Live tickets in it now. */
+  tickets: number;
+}
+
+/** Time in one ticket stage, from the stage history. Null median until a stay has finished. */
+export interface TicketTimingView {
+  stage_id: string;
+  label: string;
+  category: TicketCategory;
+  median_days?: number | null;
+  measured: number;
+  current: number;
 }
 
 /**
@@ -539,6 +604,10 @@ export interface ConfigView {
   phases: DefectPhase[];
   /** Every process stage, archived ones last. */
   process_stages?: ProcessStageView[];
+  /** Every ticket stage in board order, archived ones last. */
+  ticket_stages?: TicketStageView[];
+  /** What a delay ticket may give as its cause. */
+  delay_causes?: string[];
 }
 
 /** Environment columns in matrix order, grouped under the deliverable they belong to. */
@@ -619,7 +688,8 @@ export interface Snapshot {
   config: ConfigView;
   sub_modules: SubModuleView[];
   audit: AuditView[];
-  defects: DefectView[];
+  /** Every live ticket, newest first. The same views hang off modules and sub-modules. */
+  tickets: ThreadView[];
   library: LibraryView[];
   roles: RoleView[];
   users: OrgUserView[];
@@ -660,6 +730,8 @@ export interface Snapshot {
   my_work: AssignmentView[];
   /** The work log, leave and the project's rules for both. */
   work: WorkView;
+  /** Time in each ticket stage. */
+  ticket_timing?: TicketTimingView[];
 }
 
 // ---------------------------------------------------------------------------

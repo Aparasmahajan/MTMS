@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLANK,
+  isSettled,
   nextStatus,
   readiness,
   rollUp,
@@ -161,5 +162,26 @@ describe('nextStatus', () => {
     // Part 3.1 will let a column's subset be edited under cells already filled in.
     // Whatever it decides to do with those cells, advancing one must not throw.
     expect(nextStatus('completed', LOAD)).toBe('notloaded');
+  });
+});
+
+describe('not required', () => {
+  it('is out of both sides of readiness', () => {
+    expect(readiness(['prod', 'notrequired'])).toBe(100);
+    expect(readiness(['prod', 'notloaded', 'notrequired'])).toBe(50);
+    expect(readiness(['notrequired'])).toBe(100);
+  });
+
+  it('rolls up below done and above nothing', () => {
+    expect(rollUp(['notrequired', 'loaded'])).toBe('loaded');
+    expect(rollUp(['notrequired', 'notloaded'])).toBe('notloaded');
+    expect(rollUp(['notrequired', 'notrequired'])).toBe('notrequired');
+    expect(rollUp(['notrequired', ''])).toBe('');
+  });
+
+  it('is settled', () => {
+    expect(isSettled('notrequired')).toBe(true);
+    expect(isSettled('loaded')).toBe(true);
+    expect(isSettled('lab')).toBe(false);
   });
 });

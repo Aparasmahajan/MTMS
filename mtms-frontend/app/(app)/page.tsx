@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, NotConfigured, PageTitle, SectionHeading } from '@/components/primitives';
+import { DeliveryOverview } from '@/components/overview/DeliveryOverview';
 import { missingLine } from '@/lib/shared/views';
 
 /**
@@ -117,7 +118,7 @@ export default function DashboardPage() {
     <div className="page">
       <PageTitle
         kicker={`${snapshot.org.name} / ${snapshot.project.key}`}
-        title="Prod readiness"
+        title="Overview"
         lede={`${subModules.length} ${subModules.length === 1 ? words.subModule.lower : words.subModule.lowerMany} across ${byModule.length} ${byModule.length === 1 ? words.module.lower : words.module.lowerMany}. A ${words.subModule.lower} is one ${words.module.lower} plus one piece of work on it; readiness is measured per deliverable.`}
         actions={
           <>
@@ -186,6 +187,8 @@ export default function DashboardPage() {
           </button>
         ))}
       </div>
+
+      <DeliveryOverview />
 
       <div
         className="split"

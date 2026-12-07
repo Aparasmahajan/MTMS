@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { notFound, useParams, useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
-import { DiscussionPanel } from '@/components/DiscussionPanel';
+import { TicketsPanel } from '@/components/tickets/TicketsPanel';
 import { TeamPanel } from '@/components/TeamPanel';
 import { Bar, Blueprint, EmptyRow, SectionHeading } from '@/components/primitives';
 import { send } from '@/lib/client/api';
@@ -184,7 +184,12 @@ export default function ModulePage() {
         </div>
 
         <div>
-          <DiscussionPanel scopeType="module" scopeId={module.id} threads={module.threads} />
+          <TicketsPanel
+            scopeType="module"
+            scopeId={module.id}
+            threads={snapshot.tickets.filter((ticket) => ticket.module_name === module.name)}
+            boardHref={`/tickets?module=${encodeURIComponent(module.name)}`}
+          />
         </div>
       </div>
     </div>

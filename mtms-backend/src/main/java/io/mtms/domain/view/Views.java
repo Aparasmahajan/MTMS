@@ -112,9 +112,19 @@ public final class Views {
       String updatedBy,
       String updatedAt,
       long daysLate,
-      boolean canMark) {}
+      boolean canMark,
+      /**
+       * True when the status is read off deliverable cells rather than marked: the stage follows
+       * columns. Only planned date, note and skipped are then set by hand.
+       */
+      boolean tracked) {}
 
-  /** A stage as the admin configures it. */
+  /**
+   * A stage as the admin configures it.
+   *
+   * @param columnKeys the deliverable columns it follows; empty when it is marked by hand.
+   * @param optionalColumnKeys the followed columns that are not required for it to be done.
+   */
   public record ProcessStageView(
       String id,
       String name,
@@ -122,7 +132,9 @@ public final class Views {
       String roleId,
       String roleName,
       int orderIndex,
-      boolean archived) {}
+      boolean archived,
+      List<String> columnKeys,
+      List<String> optionalColumnKeys) {}
 
   /**
    * @param subModuleLabel "CFX · 128_TGRP…", or "—" when the change was not about one sub-module.
@@ -136,21 +148,6 @@ public final class Views {
       String what,
       String who,
       String at) {}
-
-  public record DefectView(
-      String id,
-      String subModuleId,
-      String subModuleLabel,
-      String phase,
-      String ticketKey,
-      String ticketUrl,
-      String childReqId,
-      String severity,
-      String description,
-      String raisedBy,
-      String assignee,
-      String status,
-      String createdAt) {}
 
   public record LibraryView(
       String id,
@@ -321,10 +318,21 @@ public final class Views {
       String id, String author, String body, String createdAt, boolean mine, boolean mentionsMe) {}
 
   /**
-   * One topic, with everything said on it.
+   * One topic, with everything said on it — and, since every topic is a ticket, its type, stage
+   * and assignee.
+   *
+   * <p>Lateness is not sent, for the reason {@link AssignmentView} gives: it depends on today and
+   * a cached snapshot can outlive a midnight. The screen works it out from {@code dueDate} and
+   * {@code stageCategory}; {@code inStageSince} likewise, for days in the current stage.
    *
    * @param mentionsMe the reader was named anywhere in the thread, so the list can mark it
    *     before they open it.
+   * @param number the project's running number, "#12". 0 for a thread not numbered yet.
+   * @param subModuleId the sub-module this is on, directly or through a sub-activity; null on a
+   *     module.
+   * @param canMove the reader may change its stage: the assignee, or somebody who manages
+   *     tickets. The {@code can*} flags only disable controls; the server re-checks each one.
+   * @param history every stage change, assignment and edit, oldest first.
    */
   public record ThreadView(
       String id,
@@ -333,7 +341,57 @@ public final class Views {
       String openedAt,
       boolean mine,
       boolean mentionsMe,
-      List<ThreadCommentView> comments) {}
+      List<ThreadCommentView> comments,
+      int number,
+      String type,
+      String stageId,
+      String stageLabel,
+      String stageCategory,
+      String assigneeId,
+      String assigneeName,
+      String severity,
+      String dueDate,
+      String resolvedAt,
+      Integer delayDays,
+      String cause,
+      String ticketKey,
+      String ticketUrl,
+      String childReqId,
+      String phase,
+      String inStageSince,
+      String scopeType,
+      String scopeId,
+      String scopeLabel,
+      String moduleName,
+      String subModuleId,
+      boolean canMove,
+      boolean canAssign,
+      boolean canEdit,
+      boolean canArchive,
+      List<TicketEventView> history) {}
+
+  /** One thing that happened to a ticket. */
+  public record TicketEventView(String id, String kind, String what, String by, String at) {}
+
+  /**
+   * A ticket stage as the admin configures it.
+   *
+   * @param category open, active or closed: what the stage means, whatever it is called.
+   * @param tickets how many live tickets are in it now — an archived stage with tickets in it
+   *     still shows on the board.
+   */
+  public record TicketStageView(
+      String id, String label, String category, int orderIndex, boolean archived, int tickets) {}
+
+  /**
+   * How long tickets spend in one stage, from the stage history.
+   *
+   * @param medianDays over finished stays only; null until one has finished.
+   * @param measured how many finished stays the median is over.
+   * @param current how many tickets are in the stage now.
+   */
+  public record TicketTimingView(
+      String stageId, String label, String category, Double medianDays, int measured, int current) {}
 
   /**
    * One person owning one thing, in one capacity.
@@ -483,7 +541,11 @@ public final class Views {
       List<Projects.Environment> environments,
       List<String> phases,
       /** Every process stage, archived ones last. */
-      List<ProcessStageView> processStages) {}
+      List<ProcessStageView> processStages,
+      /** Every ticket stage in board order, archived ones last. */
+      List<TicketStageView> ticketStages,
+      /** What a delay ticket may give as its cause. Admin-editable. */
+      List<String> delayCauses) {}
 
   /**
    * How long one column takes, measured from the ticks rather than from anybody's estimate.

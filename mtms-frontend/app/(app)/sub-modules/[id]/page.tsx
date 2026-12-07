@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { SubModuleScreen } from '@/components/screens/SubModuleScreen';
 
 /**
@@ -8,5 +9,10 @@ import { SubModuleScreen } from '@/components/screens/SubModuleScreen';
  * snapshot the layout already fetched.
  */
 export default function SubModulePage() {
-  return <SubModuleScreen />;
+  // Suspense because the screen reads ?tab= from the URL.
+  return (
+    <Suspense fallback={null}>
+      <SubModuleScreen />
+    </Suspense>
+  );
 }

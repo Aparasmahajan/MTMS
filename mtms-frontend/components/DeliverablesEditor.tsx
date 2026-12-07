@@ -5,7 +5,7 @@ import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, SectionHeading, StatusMarker } from '@/components/primitives';
 import { send } from '@/lib/client/api';
 import { optimisticAdvance } from '@/lib/client/optimistic';
-import { statusEntry } from '@/lib/shared/vocabulary';
+import { NOT_REQUIRED, statusEntry } from '@/lib/shared/vocabulary';
 import {
   cellPresentation,
   formatStamp,
@@ -23,7 +23,7 @@ import {
  * are the ones that are stored and can be changed — the roll-up follows them.
  */
 export function DeliverablesEditor({ subModule }: { subModule: SubModuleView }) {
-  const { snapshot, apply, can, reasonFor, setNotice } = useTracker();
+  const { snapshot, apply, can, reasonFor, setNotice, words } = useTracker();
   const canUpdate = can('deliverable.update') && !subModule.closed;
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const columns = snapshot.config.columns.filter((column) => column.active);
@@ -31,7 +31,7 @@ export function DeliverablesEditor({ subModule }: { subModule: SubModuleView }) 
   const allOpen = hasSubs && columns.every((column) => openKeys.has(column.key));
 
   const blockedReason = subModule.closed
-    ? 'This sub-module is signed off. Reopen it before changing deliverables.'
+    ? `This ${words.subModule.lower} is signed off. Reopen it before changing deliverables.`
     : reasonFor('deliverable.update');
 
   function set(column: ColumnView, subActivityId: string | null, status: string | null) {
@@ -128,7 +128,7 @@ export function DeliverablesEditor({ subModule }: { subModule: SubModuleView }) 
                       }}
                     >
                       {cell.rolled_up
-                        ? `rolled up from ${cell.sub_activity_count} sub-activities`
+                        ? `rolled up from ${cell.sub_activity_count} ${cell.sub_activity_count === 1 ? words.subActivity.lower : words.subActivity.lowerMany}`
                         : view.stamp}
                       {column.counts ? '' : ' · does not count toward prod'}
                       {column.environment ? ` · ${column.environment}` : ''}
@@ -238,7 +238,9 @@ function StatusSelect({
   title: string;
   onChange: (status: string) => void;
 }) {
-  const options = column.allowed.includes(cell.status) ? column.allowed : [cell.status, ...column.allowed];
+  // Every column also takes "Not required", for a deliverable that does not apply here.
+  const choices = column.allowed.includes(NOT_REQUIRED) ? column.allowed : [...column.allowed, NOT_REQUIRED];
+  const options = choices.includes(cell.status) ? choices : [cell.status, ...choices];
   return (
     <select
       className="input"
@@ -250,7 +252,7 @@ function StatusSelect({
       onChange={(event) => onChange(event.target.value)}
     >
       {options.map((status) => (
-        <option key={status || 'blank'} value={status} disabled={!column.allowed.includes(status)}>
+        <option key={status || 'blank'} value={status} disabled={!choices.includes(status)}>
           {statusEntry(status).label}
         </option>
       ))}

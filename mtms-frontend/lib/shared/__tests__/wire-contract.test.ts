@@ -177,6 +177,10 @@ function serviceKeys(): Set<string> {
     for (const lookup of source.matchAll(/\b(?:has|get|path|hasNonNull)\("([a-z_]+)"\)/g)) {
       if (lookup[1]) keys.add(lookup[1]);
     }
+    // Fields read through a helper that takes the body first — `text(body, "topic")`.
+    for (const lookup of source.matchAll(/\b\w+\(body, "([a-z_]+)"\)/g)) {
+      if (lookup[1]) keys.add(lookup[1]);
+    }
   }
   return keys;
 }

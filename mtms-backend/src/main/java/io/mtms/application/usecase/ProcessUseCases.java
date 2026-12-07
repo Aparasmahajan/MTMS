@@ -98,6 +98,21 @@ public class ProcessUseCases {
 
   @Transactional
   public UUID addStage(Actor actor, String name, String description, UUID roleId) {
+    return addStage(actor, name, description, roleId, null, null);
+  }
+
+  /**
+   * @param columnKeys the deliverable columns it follows; null or empty for marked by hand.
+   * @param optionalKeys which of those are not required for the stage to be done.
+   */
+  @Transactional
+  public UUID addStage(
+      Actor actor,
+      String name,
+      String description,
+      UUID roleId,
+      List<String> columnKeys,
+      List<String> optionalKeys) {
     actor.require(PermissionKey.PROJECT_CONFIG);
     UUID projectId = actor.projectId();
     List<Process.Stage> existing = process.stages(projectId);
@@ -108,12 +123,17 @@ public class ProcessUseCases {
       throw ServiceException.validation("A project can have at most " + MAX_STAGES + " stages.");
     }
     int order = existing.stream().mapToInt(Process.Stage::orderIndex).max().orElse(-1) + 1;
+    List<String> keys = cleanColumnKeys(projectId, columnKeys);
+    List<String> optional = cleanOptional(projectId, keys, optionalKeys);
     UUID id = UUID.randomUUID();
     process.insertStage(
         new Process.Stage(
             id, projectId, clean, cleanDescription(description), roleId, order, null,
-            clock.instant()));
-    support.recordProjectChange(actor, projectId, "PROCESS", "added stage “" + clean + "”");
+            clock.instant(), keys, optional));
+    support.recordProjectChange(
+        actor, projectId, "PROCESS",
+        "added stage “" + clean + "”"
+            + (keys.isEmpty() ? "" : ", following " + followingLine(projectId, keys, optional)));
     support.bump(projectId);
     return id;
   }
@@ -131,6 +151,26 @@ public class ProcessUseCases {
       UUID roleId,
       boolean rolePresent,
       Boolean archived) {
+    updateStage(actor, stageId, name, description, roleId, rolePresent, archived, null, null);
+  }
+
+  /**
+   * @param columnKeys null leaves what the stage follows as it is; empty makes it marked by hand;
+   *     otherwise the deliverable columns it follows from now on.
+   * @param optionalKeys null keeps the not-required ones that are still followed; otherwise which
+   *     followed columns are not required.
+   */
+  @Transactional
+  public void updateStage(
+      Actor actor,
+      UUID stageId,
+      String name,
+      String description,
+      UUID roleId,
+      boolean rolePresent,
+      Boolean archived,
+      List<String> columnKeys,
+      List<String> optionalKeys) {
     actor.require(PermissionKey.PROJECT_CONFIG);
     UUID projectId = actor.projectId();
     Process.Stage stage = stageOf(projectId, stageId);
@@ -145,6 +185,20 @@ public class ProcessUseCases {
     }
     Process.Stage next = stage.edited(nextName, nextDescription, nextRole);
     List<String> what = new ArrayList<>();
+    if (columnKeys != null || optionalKeys != null) {
+      List<String> keys = columnKeys == null ? stage.columnKeys() : cleanColumnKeys(projectId, columnKeys);
+      List<String> optional =
+          optionalKeys == null
+              ? stage.optionalKeys().stream().filter(keys::contains).toList()
+              : cleanOptional(projectId, keys, optionalKeys);
+      if (!keys.equals(stage.columnKeys()) || !optional.equals(stage.optionalKeys())) {
+        next = next.following(keys, optional);
+        what.add(
+            keys.isEmpty()
+                ? "“" + nextName + "” now marked by hand"
+                : "“" + nextName + "” now follows " + followingLine(projectId, keys, optional));
+      }
+    }
     if (!nextName.equals(stage.name())) {
       what.add("renamed “" + stage.name() + "” to “" + nextName + "”");
     }
@@ -229,6 +283,10 @@ public class ProcessUseCases {
     if (marking) {
       requireMayMark(actor, subModule, stage);
     }
+    List<String> tracked = stage.trackedKeys(liveColumnKeys(projectId));
+    if (!tracked.isEmpty()) {
+      requireTrackedChange(stage, current, change, tracked, projectId);
+    }
 
     Process.Status status = current.status();
     if (change.status() != null) {
@@ -277,6 +335,103 @@ public class ProcessUseCases {
   }
 
   // --- Rules -----------------------------------------------------------------
+
+  /**
+   * A stage that follows deliverables is not marked: its status is read off the cells. What is
+   * left to a person is the plan, the note, and saying the stage does not apply here (skipped)
+   * or that it does after all (back to not started, which hands it back to the cells).
+   */
+  private void requireTrackedChange(
+      Process.Stage stage,
+      Process.Progress current,
+      ProgressChange change,
+      List<String> tracked,
+      UUID projectId) {
+    boolean statusAllowed =
+        change.status() == null
+            || "skipped".equalsIgnoreCase(change.status().trim())
+            || ("not_started".equalsIgnoreCase(change.status().trim())
+                && current.status() == Process.Status.SKIPPED);
+    boolean doneAllowed = !change.donePresent() || change.doneDate() == null;
+    if (!statusAllowed || !doneAllowed) {
+      throw ServiceException.conflict(
+          "“" + stage.name() + "” follows " + columnNames(projectId, tracked)
+              + " and moves on its own as those are updated. Mark it skipped if it does not apply here.");
+    }
+  }
+
+  /** Keys of the project's columns that are on the grid now (their environment switched on). */
+  private Set<String> liveColumnKeys(UUID projectId) {
+    var config = projects.config(projectId);
+    return projects.columns(projectId).stream()
+        .filter(config::isActive)
+        .map(column -> column.key())
+        .collect(Collectors.toSet());
+  }
+
+  /** Known, de-duplicated, in grid order. */
+  private List<String> cleanColumnKeys(UUID projectId, List<String> keys) {
+    if (keys == null || keys.isEmpty()) {
+      return List.of();
+    }
+    var columns = projects.columns(projectId).stream()
+        .sorted(java.util.Comparator.comparingInt(column -> column.orderIndex()))
+        .toList();
+    Set<String> wanted = new HashSet<>();
+    for (String key : keys) {
+      String clean = key == null ? "" : key.trim();
+      if (clean.isEmpty()) {
+        continue;
+      }
+      if (columns.stream().noneMatch(column -> column.key().equals(clean))) {
+        throw ServiceException.validation("There is no deliverable column “" + clean + "” in this project.");
+      }
+      wanted.add(clean);
+    }
+    List<String> ordered =
+        columns.stream().map(column -> column.key()).filter(wanted::contains).toList();
+    if (String.join(",", ordered).length() > 1000) {
+      throw ServiceException.validation("That is too many columns for one stage.");
+    }
+    return ordered;
+  }
+
+  /** Not-required columns must be among the followed ones; kept in the followed order. */
+  private List<String> cleanOptional(UUID projectId, List<String> keys, List<String> optional) {
+    if (optional == null || optional.isEmpty()) {
+      return List.of();
+    }
+    Set<String> wanted = new HashSet<>();
+    for (String key : optional) {
+      String clean = key == null ? "" : key.trim();
+      if (clean.isEmpty()) {
+        continue;
+      }
+      if (!keys.contains(clean)) {
+        throw ServiceException.validation(
+            "A column can only be not required for a stage that follows it: " + columnNames(projectId, List.of(clean)) + ".");
+      }
+      wanted.add(clean);
+    }
+    return keys.stream().filter(wanted::contains).toList();
+  }
+
+  /** "VALID.Y·LAB, VALID.Y·PROD (not required: VALID.Y·PRE)". */
+  private String followingLine(UUID projectId, List<String> keys, List<String> optional) {
+    List<String> required = keys.stream().filter(key -> !optional.contains(key)).toList();
+    String line = columnNames(projectId, required.isEmpty() ? keys : required);
+    return optional.isEmpty() || required.isEmpty()
+        ? line
+        : line + " (not required: " + columnNames(projectId, optional) + ")";
+  }
+
+  private String columnNames(UUID projectId, List<String> keys) {
+    var byKey = projects.columns(projectId).stream()
+        .collect(Collectors.toMap(column -> column.key(), column -> column, (a, b) -> a));
+    return keys.stream()
+        .map(key -> byKey.containsKey(key) ? byKey.get(key).displayLabel() : key)
+        .collect(Collectors.joining(", "));
+  }
 
   private void requireMayMark(Actor actor, Modules.SubModule subModule, Process.Stage stage) {
     if (actor.can(PermissionKey.ASSIGNMENT_MANAGE)) {

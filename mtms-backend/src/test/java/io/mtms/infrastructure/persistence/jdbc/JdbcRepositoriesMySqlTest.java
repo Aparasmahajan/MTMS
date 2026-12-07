@@ -72,6 +72,7 @@ class JdbcRepositoriesMySqlTest {
   private static JdbcNotificationRepository notificationRows;
   private static JdbcWorkRepository workRows;
   private static JdbcProcessRepository processRows;
+  private static JdbcTicketRepository ticketRows;
 
   @BeforeAll
   static void migrate() {
@@ -97,8 +98,10 @@ class JdbcRepositoriesMySqlTest {
     notificationRows = new JdbcNotificationRepository(jdbc);
     workRows = new JdbcWorkRepository(jdbc);
     processRows = new JdbcProcessRepository(jdbc);
+    ticketRows = new JdbcTicketRepository(jdbc);
     projects =
-        new JdbcProjectRepository(jdbc, mapper, steps, ownerRows, discussionRows, workRows, processRows);
+        new JdbcProjectRepository(
+            jdbc, mapper, steps, ownerRows, discussionRows, workRows, processRows, ticketRows);
     subModules = new JdbcSubModuleRepository(jdbc, mapper);
 
     access.insertTenant(
@@ -1251,6 +1254,13 @@ class JdbcRepositoriesMySqlTest {
       assertEquals("MOP done", read.name());
       assertEquals("described", read.description());
       assertTrue(read.isArchived());
+      assertEquals(List.of(), read.columnKeys());
+
+      processRows.updateStage(a.following(List.of("valid_lab", "valid_prod"), List.of("valid_lab")));
+      assertEquals(
+          List.of("valid_lab", "valid_prod"), processRows.findStage(project, a.id()).orElseThrow().columnKeys());
+      processRows.updateStage(a.following(List.of(), List.of()));
+      assertEquals(List.of(), processRows.findStage(project, a.id()).orElseThrow().columnKeys());
       assertEquals(List.of(a.id()),
           projects.load(TENANT, project).orElseThrow().process().activeStages().stream()
               .map(io.mtms.domain.model.Process.Stage::id).toList());
@@ -1306,6 +1316,133 @@ class JdbcRepositoriesMySqlTest {
           new Modules.SubModule(sm, project, "SBC", "RENAMED_" + sm.toString().substring(0, 4), null,
               null, null, null, null, before.createdAt()));
       assertTrue(subModules.find(project, sm).orElseThrow().name().startsWith("RENAMED_"));
+    }
+  }
+
+  @Nested
+  @DisplayName("tickets")
+  class TicketStorage {
+
+    private UUID person(String name) {
+      UUID id = UUID.randomUUID();
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(
+                  id, TENANT, id + "@azalio.io", name, false, Tenancy.UserStatus.ACTIVE, null, NOW),
+              "hash", null, null));
+      return id;
+    }
+
+    private UUID thread(UUID project, UUID by, String topic) {
+      UUID id = UUID.randomUUID();
+      discussionRows.insertThread(
+          new Discussions.Thread(id, project, Scope.SUB_MODULE, UUID.randomUUID(), topic, by, "", NOW, null));
+      return id;
+    }
+
+    private List<io.mtms.domain.model.Tickets.Stage> stages(UUID project) {
+      var defaults = io.mtms.domain.model.Tickets.defaultStages(project, NOW);
+      defaults.forEach(ticketRows::insertStage);
+      return defaults;
+    }
+
+    @Test
+    @DisplayName("a new thread reads as an unnumbered question; ticket fields save on the same row")
+    void roundTrip() {
+      UUID project = newProject();
+      var stages = stages(project);
+      UUID paras = person("Paras");
+      UUID asha = person("Asha");
+      UUID id = thread(project, paras, "Crash on load");
+
+      var blank = ticketRows.find(project, id).orElseThrow();
+      assertEquals(0, blank.number());
+      assertEquals(io.mtms.domain.model.Tickets.Type.QUESTION, blank.type());
+      assertEquals(1, ticketRows.nextNumber(project));
+
+      var ticket =
+          new io.mtms.domain.model.Tickets.Ticket(
+              id, project, 1, io.mtms.domain.model.Tickets.Type.DEFECT, stages.get(2).id(), asha,
+              "High", LocalDate.of(2027, 3, 1), NOW, null, null, "TMS-9", "42", "Staging test");
+      ticketRows.saveTicket(ticket);
+      assertEquals(ticket, ticketRows.find(project, id).orElseThrow());
+      assertEquals(2, ticketRows.nextNumber(project));
+
+      var delay =
+          new io.mtms.domain.model.Tickets.Ticket(
+              thread(project, paras, "Waiting"), project, 2, io.mtms.domain.model.Tickets.Type.DELAY,
+              stages.get(0).id(), null, null, null, null, 5, "Dependency", null, null, null);
+      ticketRows.saveTicket(delay);
+      assertEquals(5, ticketRows.find(project, delay.threadId()).orElseThrow().delayDays());
+
+      ticketRows.insertEvent(
+          new io.mtms.domain.model.Tickets.Event(
+              UUID.randomUUID(), project, id, io.mtms.domain.model.Tickets.EventKind.STAGE,
+              stages.get(0).id(), stages.get(2).id(), "Open → Resolved", "Paras", NOW));
+      var data = projects.load(TENANT, project).orElseThrow().tickets();
+      assertEquals(4, data.stages().size());
+      assertEquals(2, data.tickets().size());
+      assertEquals(1, data.eventsOf(id).size());
+      assertEquals(stages.get(2).id(), data.eventsOf(id).get(0).toStageId());
+    }
+
+    @Test
+    @DisplayName("stages edit and archive; settings upsert and fall back to the defaults")
+    void stagesAndSettings() {
+      UUID project = newProject();
+      var stages = stages(project);
+      ticketRows.updateStage(stages.get(1).edited("Working", io.mtms.domain.model.Tickets.Category.ACTIVE).at(7).archived(NOW));
+      var read = ticketRows.findStage(project, stages.get(1).id()).orElseThrow();
+      assertEquals("Working", read.label());
+      assertEquals(7, read.orderIndex());
+      assertTrue(read.isArchived());
+
+      assertEquals(io.mtms.domain.model.Tickets.DEFAULT_DELAY_CAUSES, ticketRows.settings(project).delayCauses());
+      ticketRows.saveSettings(new io.mtms.domain.model.Tickets.Settings(project, List.of("Weather")), "Paras");
+      ticketRows.saveSettings(new io.mtms.domain.model.Tickets.Settings(project, List.of("Weather", "Vendor")), "Paras");
+      assertEquals(List.of("Weather", "Vendor"), ticketRows.settings(project).delayCauses());
+    }
+
+    @Test
+    @DisplayName("the schema refuses unknown types, categories, severities and duplicate numbers")
+    void constraints() {
+      UUID project = newProject();
+      stages(project);
+      UUID paras = person("Paras");
+      UUID a = thread(project, paras, "a");
+      UUID b = thread(project, paras, "b");
+      assertThrows(Exception.class,
+          () -> jdbc.update("UPDATE threads SET type = 'bug' WHERE id = ?", a.toString()));
+      assertThrows(Exception.class,
+          () -> jdbc.update("UPDATE threads SET severity = 'Huge' WHERE id = ?", a.toString()));
+      assertThrows(Exception.class,
+          () -> jdbc.update("UPDATE threads SET delay_days = -1 WHERE id = ?", a.toString()));
+      assertThrows(Exception.class,
+          () -> jdbc.update(
+              "INSERT INTO ticket_stages (id, project_id, label, category) VALUES (?, ?, 'X', 'done')",
+              UUID.randomUUID().toString(), project.toString()));
+      jdbc.update("UPDATE threads SET number = 1 WHERE id = ?", a.toString());
+      assertThrows(Exception.class,
+          () -> jdbc.update("UPDATE threads SET number = 1 WHERE id = ?", b.toString()));
+    }
+
+    @Test
+    @DisplayName("deleting a stage leaves its tickets stageless; deleting a user unassigns")
+    void foreignKeys() {
+      UUID project = newProject();
+      var stages = stages(project);
+      UUID paras = person("Paras");
+      UUID leaver = person("Leaver");
+      UUID id = thread(project, paras, "x");
+      ticketRows.saveTicket(
+          new io.mtms.domain.model.Tickets.Ticket(
+              id, project, 1, io.mtms.domain.model.Tickets.Type.ISSUE, stages.get(1).id(), leaver,
+              null, null, null, null, null, null, null, null));
+      jdbc.update("DELETE FROM ticket_stages WHERE id = ?", stages.get(1).id().toString());
+      jdbc.update("DELETE FROM users WHERE id = ?", leaver.toString());
+      var read = ticketRows.find(project, id).orElseThrow();
+      assertNull(read.stageId());
+      assertNull(read.assigneeId());
     }
   }
 }

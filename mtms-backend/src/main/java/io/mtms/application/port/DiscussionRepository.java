@@ -25,6 +25,8 @@ public interface DiscussionRepository {
 
   void archiveThread(UUID threadId, Instant at);
 
+  void updateTopic(UUID threadId, String topic);
+
   Optional<Discussions.Comment> comment(UUID commentId);
 
   void insertComment(Discussions.Comment comment);
