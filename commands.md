@@ -15,8 +15,9 @@ Ports: **API 6011**, **web app 6010**. JAR: `mtms-api-1.0.0-SNAPSHOT.jar`.
 
 ## Right now — shipping the 7 Dec release
 
-**Not deployed yet.** Built from `addn` at `7c1ee55`. Both halves changed, and **there are nine
-migrations, V5 → V13**: production was at V4 in the 2 Dec dump. V10 deletes data and V11 moves
+**Not deployed yet.** The web app was built from `addn` at `7c1ee55`, and the jar from the commit
+after it, which adds V14. Both halves changed, and **there are ten migrations, V5 → V14**:
+production was at V4 in the 2 Dec dump. V10 deletes data and V11 moves
 every password into a new `accounts` table, so this deploy starts with a backup and cannot be
 undone by putting the old files back.
 
@@ -42,25 +43,29 @@ What is in it (PLAN.md has the detail):
   work, or sends them a note. A request is tracked and has replies, and it changes nothing by itself.
 - **Wording**, links from names to the person's page, name · email in every person picker, and
   the invitation page asking a new person for their name.
+- **V14 refills the emptied roles**: *Release mgr*, *DevOps* and *QA* were emptied on the Access
+  screen on 21 Sept, so Sanjay, Ritu, Muskan and Narayana could do nothing. They get the standard
+  permissions back. Only a standard role that still holds nothing is touched.
 
 The artefacts built for it:
 
 | | Bytes | md5 |
 |---|---|---|
-| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,905,664 | `c3a3b23eee77e96c23183e7ad283770b` |
+| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,906,577 | `b9b4116ffa50d1664626166b310d2042` |
 | `mtms-frontend.tar.gz` | 4,779,568 | `3fa10d107f2848cbdeef17c567beb165` |
 | `.next/BUILD_ID` | | `txQ1wcLynvilmByFA3Cm2` |
 
 Both were built the way `scripts/release.sh package` builds them. The web app was built with
 `API_PROXY_TARGET=http://localhost:6011` and an empty `NEXT_PUBLIC_API_BASE_URL`. The jar was
-packaged without re-running the tests, because they had just passed on this same commit.
+packaged with its tests run: 348 passed, MySQL ones included.
 
 Tested on `7c1ee55`:
 
 - backend 348 tests, MySQL ones included, and frontend 74
 - against a running service: `e2e-roles.js` 704/704 twice, `e2e-access.js` 69/69,
   `e2e-shape.js` 0 missing, and the cross-organisation run 25/25
-- the 2 Dec dump upgrades V4 → V13 cleanly
+- the 2 Dec dump upgrades V4 → V14 cleanly, and its Release mgr, DevOps and QA roles then
+  hold 11, 3 and 3 permissions
 
 ### 1. Back up first [server]
 
@@ -69,8 +74,8 @@ owner name (18 in the 2 Dec dump) and the "owners" list. V11 moves passwords out
 drops the old columns. The backup is the only way back.
 
 ```bash
-mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-v13-$(date +%F).sql
-ls -la ~/mtms-before-v13-*.sql                     # not empty
+mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-v14-$(date +%F).sql
+ls -la ~/mtms-before-v14-*.sql                     # not empty
 mysql -u mtms -p mtms -e "SELECT MAX(version) FROM flyway_schema_history WHERE success;"   # expect 4
 mysql -u mtms -p mtms -e "SELECT COUNT(DISTINCT LOWER(TRIM(email))) FROM users;"            # note it: 14 on 2 Dec
 ```
@@ -113,23 +118,24 @@ cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
 pm2 restart mtms-api mtms-web --update-env && pm2 save
 ```
 
-The first start runs the nine migrations. On the dump they took a few seconds, so allow
+The first start runs the ten migrations. On the dump they took a few seconds, so allow
 30 seconds before deciding it is stuck, and watch `pm2 logs mtms-api --lines 80 --nostream`
-for `now at version v13`.
+for `now at version v14`.
 
 ### 5. Check it is the new build [server]
 
 ```bash
 curl -s -o /dev/null -w 'api %{http_code}\n' http://localhost:$API_PORT/actuator/health   # 200
 curl -s -o /dev/null -w 'web %{http_code}\n' http://localhost:$WEB_PORT/login             # 200
-mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHERE version >= 5;"   # 5..13, all 1
+mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHERE version >= 5;"   # 5..14, all 1
 mysql -u mtms -p mtms -e "SHOW TABLES LIKE 'defects';"                                    # empty
 mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM accounts;"                                 # the number noted in step 1
 mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM roles WHERE \`key\` = 'orgadmin';"          # 1 per organisation
+mysql -u mtms -p mtms -e "SELECT \`key\`, JSON_LENGTH(permissions) FROM roles ORDER BY 1;"   # release 11, devops 3, qa 3
 cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                 # txQ1wcLynvilmByFA3Cm2
 ```
 
-V5–V13 recorded as successful, with the API healthy, is the proof that the new jar is running:
+V5–V14 recorded as successful, with the API healthy, is the proof that the new jar is running:
 only the new jar carries those migrations. Do not use a 401-versus-404 check here. Security
 answers 401 to every unauthenticated path, including routes that do not exist.
 
@@ -155,22 +161,25 @@ has so far been tested by scripts only.
   tabs show figures. Send a test **Request** to a project, and check that project's admin sees a
   count on the **Admin** menu and can accept it, reply, and mark it done.
 - **Invite** somebody new: the link asks for their name as well as a password.
+- **Sanjay, Ritu, Muskan and Narayana** can now work: tick a deliverable as one of them.
 
-After that, look at roles on **Access → Roles**. In the 2 Dec dump, *release*, *devops*, *qa*
-and *engg* hold no permissions at all, so anyone given only those roles can open nothing. The
-deploy does not change that; an admin should grant what each role needs.
+Two roles are left as they were. Look at them on **Access → Roles**:
+
+- *Developer* holds only View project and Create projects, so it can make a project but not
+  tick a deliverable. Nobody holds it today.
+- *engg* is a hidden custom role with no permissions, and nobody holds it.
 
 ### If it has to be undone
 
 Putting the old files back is **not enough**. The old jar reads `users.password_hash`, which V11
 moved, and `sub_modules.owner`, which V10 dropped, so nobody could sign in. Restore the backup
-into an empty schema, so that no V5–V13 tables are left behind to break the next deploy, and put
+into an empty schema, so that no V5–V14 tables are left behind to break the next deploy, and put
 the old files back with it:
 
 ```bash
 pm2 stop mtms-api mtms-web
 mysql -u mtms -p -e "DROP DATABASE mtms; CREATE DATABASE mtms CHARACTER SET utf8mb4;"
-mysql -u mtms -p mtms < ~/mtms-before-v13-YYYY-MM-DD.sql
+mysql -u mtms -p mtms < ~/mtms-before-v14-YYYY-MM-DD.sql
 cp $API_DIR/mtms-api.previous.jar $API_DIR/$JAR
 cp $WEB_DIR/mtms-frontend.previous.tar.gz $WEB_DIR/$WEB
 cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
