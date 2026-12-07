@@ -88,41 +88,105 @@ public class AuthenticationService {
    */
   @Transactional
   public Session login(String email, String password) {
-    List<Tenancy.UserWithSecret> candidates = access.findByEmail(email);
+    // Every seat of the account, the organisation it was last in first. The password is the
+    // account's, so it is checked once.
+    List<Tenancy.UserWithSecret> seats = access.findByEmail(email);
 
-    // The same address can have an account in two organisations. If both passwords match, an
-    // account in a working organisation wins over one in a suspended organisation, so a
-    // suspension cannot lock somebody out of the other organisation.
-    Optional<Tenancy.UserWithSecret> matched =
-        candidates.stream()
-            .filter(user -> passwords.matches(password, user.passwordHash()))
-            .min(
-                java.util.Comparator.comparing(
-                    (Tenancy.UserWithSecret user) ->
-                        SuspendedOrganisations.isSuspended(access, user.user().tenantId())));
-
-    if (candidates.isEmpty()) {
-      // Burn roughly the same time a real verification costs, so a miss is not measurably
-      // faster than a hit.
+    if (seats.isEmpty()) {
+      // Same work either way, so the answer takes the same time whether or not the address is
+      // known: otherwise the timing alone says which emails have accounts.
       passwords.matches(password, dummyHash);
+      throw wrongCredentials();
     }
 
-    Tenancy.UserWithSecret user =
-        matched.orElseThrow(
-            () ->
-                new ServiceException(
-                    ServiceException.Code.UNAUTHENTICATED, "That email and password do not match."));
-
-    if (user.user().status() == Tenancy.UserStatus.DEACTIVATED) {
-      throw new ServiceException(
-          ServiceException.Code.UNAUTHENTICATED, "That email and password do not match.");
+    Tenancy.UserWithSecret account = seats.get(0);
+    String hash = account.passwordHash();
+    if (hash == null || hash.isEmpty() || !passwords.matches(password, hash)) {
+      throw wrongCredentials();
     }
 
-    SuspendedOrganisations.refuse(access, user.user());
+    boolean superAdmin = account.user().isSuperAdmin();
+    Optional<Tenancy.UserWithSecret> open =
+        seats.stream()
+            .filter(seat -> seat.user().status() == Tenancy.UserStatus.ACTIVE)
+            .filter(
+                seat ->
+                    superAdmin
+                        || !SuspendedOrganisations.isSuspended(access, seat.user().tenantId()))
+            .findFirst();
 
-    access.recordLogin(user.user().id(), Instant.now());
-    return issue(user.user().id(), user.user().tenantId(), UUID.randomUUID());
+    if (open.isEmpty()) {
+      // Active somewhere, but only in suspended organisations: say so, as before. Deactivated or
+      // never accepted everywhere: the same answer as a wrong password, which is what
+      // deactivation has always looked like from the sign-in screen.
+      boolean activeButSuspended =
+          seats.stream().anyMatch(seat -> seat.user().status() == Tenancy.UserStatus.ACTIVE);
+      if (activeButSuspended) {
+        throw new ServiceException(
+            ServiceException.Code.UNAUTHENTICATED, SuspendedOrganisations.MESSAGE);
+      }
+      throw wrongCredentials();
+    }
+
+    Tenancy.User user = open.get().user();
+    access.recordLogin(user.id(), Instant.now());
+    return issue(user.id(), user.tenantId(), UUID.randomUUID());
   }
+
+  private static ServiceException wrongCredentials() {
+    return new ServiceException(
+        ServiceException.Code.UNAUTHENTICATED, "That email and password do not match.");
+  }
+
+  /** The organisations this account can open now: active seats in live organisations. */
+  public List<Tenancy.Seat> organisationsOf(UUID userId) {
+    boolean superAdmin =
+        access.findUserWithSecret(userId).map(found -> found.user().isSuperAdmin()).orElse(false);
+    return access.seatsOf(userId).stream().filter(seat -> seat.isOpen(superAdmin)).toList();
+  }
+
+  /**
+   * Moves a signed-in person to another organisation their account is seated in.
+   *
+   * <p>A new session for that seat, and the old one ends: a session belongs to one seat, and every
+   * access check reads the organisation from it. Nothing is asked for again — the account is the
+   * same person, already signed in.
+   */
+  @Transactional
+  public Session switchOrganisation(UUID userId, UUID targetTenantId, String presentedToken) {
+    Tenancy.User me =
+        access
+            .findUserWithSecret(userId)
+            .map(Tenancy.UserWithSecret::user)
+            .orElseThrow(
+                () ->
+                    new ServiceException(
+                        ServiceException.Code.UNAUTHENTICATED,
+                        "Your account is no longer available. Sign in again."));
+
+    Tenancy.Seat seat =
+        access.seatsOf(userId).stream()
+            .filter(candidate -> candidate.tenantId().equals(targetTenantId))
+            .findFirst()
+            .orElseThrow(() -> ServiceException.notFound("You are not in that organisation."));
+
+    if (seat.status() == Tenancy.UserStatus.INVITED) {
+      throw ServiceException.forbidden(
+          "You have been invited to " + seat.tenantName()
+              + " but have not accepted yet. Open the invitation link to join.");
+    }
+    if (seat.status() == Tenancy.UserStatus.DEACTIVATED) {
+      throw ServiceException.forbidden("Your access to " + seat.tenantName() + " has been removed.");
+    }
+    if (!seat.isOpen(me.isSuperAdmin())) {
+      throw ServiceException.forbidden(SuspendedOrganisations.MESSAGE);
+    }
+
+    logout(presentedToken);
+    access.recordLogin(seat.userId(), Instant.now());
+    return issue(seat.userId(), seat.tenantId(), UUID.randomUUID());
+  }
+
 
   // ---------------------------------------------------------------------------
   // Refresh
@@ -191,44 +255,59 @@ public class AuthenticationService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Accepts an invitation: sets the password, activates the account, signs the person in.
+   * Accepts an invitation: sets the password — or, for an account that already has one, checks
+   * it — activates the seat, and signs the person in there.
    *
    * <p>The token is looked up by its sha256 — the token itself was never stored — and cleared on
    * use, so a link works exactly once.
    */
   @Transactional
   public Session acceptInvitation(String token, String password) {
-    if (password == null || password.length() < 10) {
-      throw ServiceException.validation("Choose a password of at least 10 characters.");
-    }
-
-    Tenancy.UserWithSecret user =
+    Tenancy.UserWithSecret seat =
         access
-            .findByInviteTokenHash(passwords.sha256(token))
+            .findByInviteTokenHash(passwords.sha256(token == null ? "" : token))
             .orElseThrow(
                 () ->
                     ServiceException.validation(
                         "That invitation link is not valid. Ask for a new one."));
 
-    if (user.inviteExpiresAt() == null || user.inviteExpiresAt().isBefore(Instant.now())) {
+    if (seat.inviteExpiresAt() == null || seat.inviteExpiresAt().isBefore(Instant.now())) {
       throw ServiceException.validation("That invitation has expired. Ask for a new one.");
     }
 
-    // Removal clears outstanding links now, but a link issued before that change was deployed
-    // still exists in the database. Without this, following one set a removed account ACTIVE and
-    // signed it in, undoing the removal from the outside.
-    if (user.user().status() == Tenancy.UserStatus.DEACTIVATED) {
+    // Deactivated after the link was issued: the link must not be a way back in.
+    if (seat.user().status() == Tenancy.UserStatus.DEACTIVATED) {
       throw ServiceException.validation(
           "This account has been removed from the organisation. Ask an administrator to restore"
               + " it.");
     }
 
-    SuspendedOrganisations.refuse(access, user.user());
+    SuspendedOrganisations.refuse(access, seat.user());
 
-    access.updatePassword(user.user().id(), passwords.hash(password));
-    access.clearInviteToken(user.user().id());
+    String hash = seat.passwordHash();
+    boolean hasPassword = hash != null && !hash.isEmpty();
 
-    Tenancy.User activated = user.user();
+    if (seat.user().status() == Tenancy.UserStatus.INVITED && hasPassword) {
+      // Joining another organisation with an account that already has a password. The link
+      // proves the invitation, not the person: it went through an administrator's hands, and if
+      // it could set the password it would hand that administrator the account in every other
+      // organisation too. So it asks for the password the account already has.
+      if (password == null || !passwords.matches(password, hash)) {
+        throw ServiceException.validation(
+            "You already have an account with this email address. Enter its password to join."
+                + " If you have forgotten it, use \u201cForgot password\u201d on the sign-in page.");
+      }
+    } else {
+      // A first password, or a reset link (an active seat).
+      if (password == null || password.length() < 10) {
+        throw ServiceException.validation("Choose a password of at least 10 characters.");
+      }
+      access.updatePassword(seat.user().id(), passwords.hash(password));
+    }
+
+    access.clearInviteToken(seat.user().id());
+
+    Tenancy.User activated = seat.user();
     access.updateUser(
         new Tenancy.User(
             activated.id(), activated.tenantId(), activated.email(), activated.displayName(),
@@ -239,8 +318,10 @@ public class AuthenticationService {
         .findPendingInvitation(activated.tenantId(), activated.email())
         .ifPresent(invitation -> access.markInvitationAccepted(invitation.id(), Instant.now()));
 
+    access.recordLogin(activated.id(), Instant.now());
     return issue(activated.id(), activated.tenantId(), UUID.randomUUID());
   }
+
 
   // ---------------------------------------------------------------------------
 

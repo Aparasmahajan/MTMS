@@ -168,7 +168,7 @@ async function main() {
     }
     const email = `e2e-${key}-${RUN}@example.test`;
     const invited = await admin.ok('invite', '/api/v1/invitations', 'POST', {
-      email, display_name: `E2E ${key}`, role_id: role.id, org_wide: false, project_id: projectId,
+      email, display_name: `E2E ${key} ${RUN}`, role_id: role.id, org_wide: false, project_id: projectId,
     });
     const token = new URL(invited.meta.accept_url).searchParams.get('token');
     const person = new Session(key);

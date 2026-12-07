@@ -93,7 +93,19 @@ public record Snapshot(
       List<String> permissions,
       boolean isSuperAdmin,
       boolean canCreateProjects,
-      List<String> organisationPermissions) {}
+      List<String> organisationPermissions,
+      /**
+       * Every organisation this person's account can open right now, the current one included,
+       * for the organisation switcher. Read per request, never cached with the project.
+       */
+      List<Org> organisations) {
+
+    public Me withOrganisations(List<Org> organisations) {
+      return new Me(
+          userId, displayName, email, roleNames, permissions, isSuperAdmin, canCreateProjects,
+          organisationPermissions, organisations);
+    }
+  }
 
   public record Org(String id, String name) {}
 

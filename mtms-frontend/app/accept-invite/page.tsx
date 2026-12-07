@@ -5,7 +5,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ApiError, send } from '@/lib/client/api';
 import { Blueprint } from '@/components/primitives';
 
-/** Invitation acceptance: the invited user sets their own password from the link. */
+/**
+ * Invitation acceptance.
+ *
+ * Somebody new sets their password here. Somebody who already has an account — one per email,
+ * across organisations — is joining another organisation, and enters the password they already
+ * use: the link never replaces an existing password, because it passed through an
+ * administrator's hands. The service says which case it is if the wrong form is used.
+ */
 function AcceptCard() {
   const router = useRouter();
   const token = useSearchParams().get('token') ?? '';
@@ -14,6 +21,7 @@ function AcceptCard() {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [existing, setExisting] = useState(false);
 
   async function submit() {
     if (!token) {
@@ -22,12 +30,16 @@ function AcceptCard() {
     }
     // The service's rule — AuthenticationService.acceptInvitation. This said 8, so a nine-character
     // password passed here and was then refused with a different number.
-    if (password.length < 10) {
+    if (!existing && password.length < 10) {
       setError('Use at least 10 characters.');
       return;
     }
-    if (password !== confirm) {
+    if (!existing && password !== confirm) {
       setError('Those two passwords do not match.');
+      return;
+    }
+    if (existing && !password) {
+      setError('Enter the password you already use.');
       return;
     }
 
@@ -38,7 +50,14 @@ function AcceptCard() {
       router.push('/');
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
+      const message = caught instanceof ApiError ? caught.message : 'Could not reach the server.';
+      // The account already has a password: switch to asking for it, and keep the explanation.
+      if (!existing && message.includes('already have an account')) {
+        setExisting(true);
+        setPassword('');
+        setConfirm('');
+      }
+      setError(message);
       setBusy(false);
     }
   }
@@ -54,12 +73,14 @@ function AcceptCard() {
       }}
     >
       <Blueprint style={{ width: 400, maxWidth: '100%', padding: 'var(--space-8)' }}>
-        <div className="kicker">Flow One</div>
-        <h2 style={{ margin: '0 0 var(--space-2)' }}>Set your password</h2>
+        <div className="kicker">Invitation</div>
+        <h2 style={{ margin: '0 0 var(--space-2)' }}>
+          {existing ? 'Join with your account' : 'Set your password'}
+        </h2>
         <div className="lede" style={{ marginBottom: 'var(--space-6)' }}>
-          This link works once and expires after seven days. Choose a password — at least 10
-          characters — to finish setting up your account, or to replace a password you have
-          forgotten.
+          {existing
+            ? 'You already have an account with this email address. Enter the password you use now to join — it stays the same everywhere.'
+            : 'This link works once and expires after seven days. Choose a password — at least 10 characters — to finish setting up your account, or to replace a password you have forgotten.'}
         </div>
 
         <form
@@ -78,15 +99,16 @@ function AcceptCard() {
               color: 'var(--color-neutral-700)',
             }}
           >
-            New password
+            {existing ? 'Your password' : 'New password'}
             <input
               className="input"
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              autoComplete="new-password"
+              autoComplete={existing ? 'current-password' : 'new-password'}
             />
           </label>
+          {existing ? null : (
           <label
             style={{
               display: 'flex',
@@ -105,6 +127,7 @@ function AcceptCard() {
               autoComplete="new-password"
             />
           </label>
+          )}
 
           {error ? (
             <div className="error-note" role="alert">
@@ -113,7 +136,19 @@ function AcceptCard() {
           ) : null}
 
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'Setting…' : 'Set password and sign in'}
+            {busy ? 'Signing in…' : existing ? 'Join and sign in' : 'Set password and sign in'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-block"
+            onClick={() => {
+              setExisting((value) => !value);
+              setError('');
+              setPassword('');
+              setConfirm('');
+            }}
+          >
+            {existing ? 'I am new here — set a password' : 'I already have an account'}
           </button>
         </form>
       </Blueprint>

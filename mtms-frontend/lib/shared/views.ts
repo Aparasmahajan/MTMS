@@ -667,6 +667,12 @@ export interface Snapshot {
      * project. Optional so an older service that does not send it gates rather than crashes.
      */
     organisation_permissions?: PermissionKey[];
+    /**
+     * Every organisation this person's account can open, the current one included. One account
+     * per email across organisations, so somebody in two sees both here. Optional so an older
+     * service that does not send it shows no switcher rather than crashing.
+     */
+    organisations?: { id: string; name: string }[];
   };
   org: { id: string; name: string };
   /**

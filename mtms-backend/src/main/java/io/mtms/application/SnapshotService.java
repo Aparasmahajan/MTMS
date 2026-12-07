@@ -70,8 +70,14 @@ public class SnapshotService {
             actor.tenantId(), actor.projectId(), actor.userId(), data.revision());
 
     Snapshot cached = cache.get(key).orElse(null);
+    List<Snapshot.Org> organisations =
+        access.seatsOf(actor.userId()).stream()
+            .filter(seat -> seat.isOpen(actor.isSuperAdmin()))
+            .map(seat -> new Snapshot.Org(seat.tenantId().toString(), seat.tenantName()))
+            .toList();
+
     if (cached != null) {
-      return withInbox(cached, inbox);
+      return withOrganisations(withInbox(cached, inbox), organisations);
     }
 
     Snapshot snapshot =
@@ -88,7 +94,19 @@ public class SnapshotService {
     // messages to the next — the key includes the user, but being explicit costs nothing and
     // the alternative failure is somebody reading another person's notifications.
     cache.put(key, withInbox(snapshot, List.of()));
-    return snapshot;
+    return withOrganisations(snapshot, organisations);
+  }
+
+  /** Which organisations the switcher offers: per request, like the inbox, for the same reason. */
+  private static Snapshot withOrganisations(Snapshot snapshot, List<Snapshot.Org> organisations) {
+    return new Snapshot(
+        snapshot.me().withOrganisations(organisations), snapshot.org(), snapshot.project(),
+        snapshot.projects(), snapshot.config(), snapshot.subModules(), snapshot.audit(),
+        snapshot.tickets(), snapshot.library(), snapshot.roles(), snapshot.users(),
+        snapshot.members(), snapshot.invitations(), snapshot.stepLibrary(),
+        snapshot.notifications(), snapshot.unreadNotifications(), snapshot.drift(),
+        snapshot.timing(), snapshot.stepTiming(), snapshot.myWork(), snapshot.work(),
+        snapshot.ticketTiming());
   }
 
   /** The same snapshot with a different inbox on it. Records are immutable; this is the copy. */

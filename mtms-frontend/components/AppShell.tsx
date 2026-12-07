@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { send } from '@/lib/client/api';
+import { get, send } from '@/lib/client/api';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { Snapshot } from '@/lib/shared/views';
 import { useTracker } from './TrackerProvider';
@@ -78,6 +78,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
     // Only on success. On a failure the error banner says why, and moving to the dashboard of
     // the project they were already in reads as though the switch had worked.
+    if (switched) router.push('/');
+  }
+
+  const otherOrganisations = (snapshot.me.organisations ?? []).filter(
+    (organisation) => organisation.id !== snapshot.org.id,
+  );
+
+  /**
+   * A session belongs to one organisation, so moving to another is a new session there — the
+   * service issues it and ends this one — and then a fresh snapshot, from that organisation's
+   * default project.
+   */
+  async function pickOrganisation(tenantId: string) {
+    setSwitcherOpen(false);
+    const switched = await apply(null, async () => {
+      await send('/api/v1/auth/switch-organisation', 'POST', { tenant_id: tenantId });
+      return get<Snapshot>('/api/v1/snapshot');
+    });
     if (switched) router.push('/');
   }
 
@@ -157,6 +175,45 @@ export function AppShell({ children }: { children: ReactNode }) {
             <i className="corner tr" />
             <i className="corner bl" />
             <i className="corner br" />
+            {otherOrganisations.length > 0 ? (
+              <>
+                <div
+                  className="kicker"
+                  style={{
+                    padding: 'var(--space-3) var(--space-4)',
+                    borderBottom: '1px solid var(--color-divider)',
+                    letterSpacing: '.13em',
+                  }}
+                >
+                  Other organisations
+                </div>
+                {otherOrganisations.map((organisation) => (
+                  <button
+                    key={organisation.id}
+                    type="button"
+                    onClick={() => pickOrganisation(organisation.id)}
+                    className="hoverable"
+                    style={{
+                      display: 'flex',
+                      width: '100%',
+                      alignItems: 'baseline',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-3) var(--space-4)',
+                      borderBottom: '1px solid var(--color-divider)',
+                      border: 0,
+                      background: 'transparent',
+                      textAlign: 'left',
+                      color: 'inherit',
+                    }}
+                  >
+                    <span style={{ flex: 1, fontFamily: 'var(--font-heading)', fontSize: 16 }}>
+                      {organisation.name}
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>switch</span>
+                  </button>
+                ))}
+              </>
+            ) : null}
             <div
               className="kicker"
               style={{

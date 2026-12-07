@@ -388,8 +388,9 @@ export default function AccessPage() {
             style={{ width: 170 }}
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="Display name"
-            aria-label="Display name"
+            placeholder="Their name"
+            aria-label="Their name"
+            title="Their name, not their email. If the email already has an account, the name and password it has are kept."
           />
           <select
             className="input"
@@ -861,6 +862,15 @@ export default function AccessPage() {
                 <tr key={user.id} style={removed ? { opacity: 0.55 } : undefined}>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {user.display_name}
+                    {user.display_name.includes('@') ? (
+                      <span
+                        className="tag"
+                        style={{ marginLeft: 6, fontSize: 10 }}
+                        title="This name is an email address. Give them their real name: names are shown everywhere, and a person is found by email."
+                      >
+                        needs a name
+                      </span>
+                    ) : null}
                     {user.super_admin ? (
                       <span
                         className="tag"

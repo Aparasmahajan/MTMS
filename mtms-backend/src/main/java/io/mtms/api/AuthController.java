@@ -3,6 +3,7 @@ package io.mtms.api;
 import io.mtms.application.AuthenticationService;
 import io.mtms.application.AuthenticationService.Session;
 import io.mtms.application.usecase.AccountUseCases;
+import io.mtms.infrastructure.security.AuthenticatedUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -13,6 +14,9 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -101,6 +105,59 @@ public class AuthController {
   public ResponseEntity<ApiResponse.Success<Map<String, Object>>> acceptInvite(
       @Valid @RequestBody AcceptInviteRequest request) {
     return withSession(authentication.acceptInvitation(request.token(), request.password()));
+  }
+
+  public record SwitchOrganisationRequest(@NotBlank String tenantId) {}
+
+  /**
+   * Moves the signed-in person to another organisation their account is in, with a new session
+   * there. Not one of the open routes: it needs a session to move.
+   *
+   * <p>Takes the session's principal, not an {@link io.mtms.application.Actor}: building an actor
+   * needs a project to open, and the person who most needs to switch is the one whose current
+   * organisation has none for them. The target seat is checked in the service.
+   */
+  @PostMapping("/switch-organisation")
+  public ResponseEntity<ApiResponse.Success<Map<String, Object>>> switchOrganisation(
+      @Valid @RequestBody SwitchOrganisationRequest body, HttpServletRequest request) {
+
+    java.util.UUID target;
+    try {
+      target = java.util.UUID.fromString(body.tenantId().trim());
+    } catch (IllegalArgumentException e) {
+      throw io.mtms.application.ServiceException.validation("That is not an organisation id.");
+    }
+    String presented = Cookies.read(request, Cookies.REFRESH).orElse(null);
+    return withSession(authentication.switchOrganisation(principal().userId(), target, presented));
+  }
+
+  /**
+   * The organisations this account can open, and which one the session is in. Read by the
+   * "nothing to open here" screen, which has no snapshot to take the list from.
+   */
+  @GetMapping("/organisations")
+  public ApiResponse.Success<Map<String, Object>> organisations() {
+    AuthenticatedUser me = principal();
+    return ApiResponse.ok(
+        Map.of(
+            "current_id", me.tenantId().toString(),
+            "organisations",
+            authentication.organisationsOf(me.userId()).stream()
+                .map(
+                    seat ->
+                        Map.of("id", seat.tenantId().toString(), "name", seat.tenantName()))
+                .toList()));
+  }
+
+  private static AuthenticatedUser principal() {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication == null
+        || !(authentication.getPrincipal() instanceof AuthenticatedUser user)) {
+      throw new io.mtms.application.ServiceException(
+          io.mtms.application.ServiceException.Code.UNAUTHENTICATED,
+          "Your session has expired. Sign in again.");
+    }
+    return user;
   }
 
   public record ForgotPasswordRequest(@Email @NotBlank String email) {}

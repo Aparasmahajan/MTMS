@@ -315,8 +315,8 @@ public class PlatformUseCases {
 
     String token = SecureTokens.random();
     UUID userId = UUID.randomUUID();
-    String displayName =
-        adminName == null || adminName.isBlank() ? email : adminName.trim();
+    // One account per email: somebody who already has one keeps their name and password.
+    String displayName = adminDisplayName(email, adminName);
 
     access.insertUser(
         new Tenancy.UserWithSecret(
@@ -593,6 +593,20 @@ public class PlatformUseCases {
    *
    * @param project null for organisation-wide.
    */
+  /**
+   * The name a new administrator is shown under: their account's, if the email has one already,
+   * otherwise the one typed here, by the same rules as everywhere else.
+   */
+  private String adminDisplayName(String email, String typed) {
+    Optional<Tenancy.Account> account = access.findAccount(email);
+    if (account.isPresent()) {
+      return account.get().displayName();
+    }
+    String name = io.mtms.application.PersonNames.clean(typed);
+    io.mtms.application.PersonNames.requireFree(access, name, email);
+    return name;
+  }
+
   private AssignedAdministrator grant(
       Actor actor,
       Tenancy.Tenant tenant,
@@ -648,7 +662,7 @@ public class PlatformUseCases {
     } else {
       String token = SecureTokens.random();
       userId = UUID.randomUUID();
-      displayName = rawName == null || rawName.isBlank() ? email : rawName.trim();
+      displayName = adminDisplayName(email, rawName);
       acceptUrl = properties.appBaseUrl() + "/accept-invite?token=" + token;
 
       access.insertUser(

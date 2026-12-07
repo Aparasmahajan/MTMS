@@ -122,7 +122,7 @@ public class AccountUseCases {
       if (outstanding != null
           && outstanding.isAfter(now.plus(RESET_VALIDITY).minus(RESEND_AFTER))) {
         log.info("Password reset asked for {} again within {}; not reissued", email, RESEND_AFTER);
-        continue;
+        return;
       }
 
       String token = SecureTokens.random();
@@ -130,6 +130,10 @@ public class AccountUseCases {
 
       String resetUrl = properties.appBaseUrl() + "/accept-invite?token=" + token;
       deliverReset(user, resetUrl, true);
+
+      // One link is enough. The password belongs to the account, so setting it through any seat
+      // sets it for every one; the seats come with the organisation last used first.
+      return;
     }
   }
 
@@ -153,16 +157,11 @@ public class AccountUseCases {
   public void renameSelf(Actor actor, String displayName) {
     Tenancy.User user = self(actor);
 
-    String next = displayName == null ? "" : displayName.trim();
-    if (next.isEmpty()) {
-      throw ServiceException.validation("A name cannot be blank.");
-    }
-    if (next.length() > 120) {
-      throw ServiceException.validation("A name is at most 120 characters.");
-    }
+    String next = io.mtms.application.PersonNames.clean(displayName);
     if (next.equals(user.displayName())) {
       return;
     }
+    io.mtms.application.PersonNames.requireFree(access, next, user.email());
 
     access.updateUser(
         new Tenancy.User(
@@ -175,7 +174,9 @@ public class AccountUseCases {
             user.lastLoginAt(),
             user.createdAt()));
 
-    support.bumpEveryProjectIn(actor.tenantId());
+    // The account's name, so every organisation it is in, and the copies kept on records there.
+    access.rewriteRecordedName(user.id(), user.displayName(), next);
+    access.seatsOf(user.id()).forEach(seat -> support.bumpEveryProjectIn(seat.tenantId()));
   }
 
   /**

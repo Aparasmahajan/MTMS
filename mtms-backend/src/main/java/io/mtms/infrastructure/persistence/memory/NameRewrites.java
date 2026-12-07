@@ -1,0 +1,59 @@
+package io.mtms.infrastructure.persistence.memory;
+
+import io.mtms.domain.model.Audit;
+import io.mtms.domain.model.Modules;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * The in-memory half of renaming somebody everywhere: the records this store keeps a name on as
+ * text — audit entries, ticks and FNI sign-offs — within the given projects.
+ */
+final class NameRewrites {
+
+  private NameRewrites() {}
+
+  static void apply(InMemoryDatabase db, Set<UUID> projects, String oldName, String newName) {
+    replace(
+        db.audit,
+        entry -> projects.contains(entry.projectId()) && oldName.equals(entry.who()),
+        entry ->
+            new Audit.AuditEntry(
+                entry.id(), entry.projectId(), entry.subModuleId(), entry.subActivityId(),
+                entry.scope(), entry.label(), entry.what(), newName, entry.at()));
+
+    Set<UUID> subModules =
+        db.subModules.stream()
+            .filter(module -> projects.contains(module.projectId()))
+            .map(Modules.SubModule::id)
+            .collect(java.util.stream.Collectors.toSet());
+
+    replace(
+        db.cells,
+        cell -> subModules.contains(cell.subModuleId()) && oldName.equals(cell.changedBy()),
+        cell ->
+            new Modules.Cell(
+                cell.subModuleId(), cell.subActivityId(), cell.columnKey(), cell.status(),
+                newName, cell.changedAt()));
+
+    replace(
+        db.subModules,
+        module -> subModules.contains(module.id()) && oldName.equals(module.fniClosedBy()),
+        module ->
+            new Modules.SubModule(
+                module.id(), module.projectId(), module.moduleName(), module.name(),
+                module.libraryEntryId(), module.fniTargetDate(), module.fniClosedAt(), newName,
+                module.createdAt()));
+  }
+
+  private static <T> void replace(List<T> rows, Predicate<T> match, Function<T, T> change) {
+    for (int i = 0; i < rows.size(); i++) {
+      if (match.test(rows.get(i))) {
+        rows.set(i, change.apply(rows.get(i)));
+      }
+    }
+  }
+}

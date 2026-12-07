@@ -575,7 +575,8 @@ public final class SnapshotProjection {
         actor.permissions().stream().map(PermissionKey::wire).sorted().toList(),
         actor.isSuperAdmin(),
         canCreateProjects(actor, access),
-        organisationPermissions(actor, access));
+        organisationPermissions(actor, access),
+        List.of());
   }
 
   /**

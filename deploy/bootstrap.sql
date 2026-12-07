@@ -135,26 +135,33 @@ VALUES (
   )
 );
 
--- The account, invited rather than active.
+-- The account, then its seat in the organisation, invited rather than active.
 --
+--   * The account (V11) is the person: email, name, password and the super-admin flag. One per
+--     email, across every organisation.
 --   * `password_hash` stays empty. It is set when you accept the invitation.
 --   * `is_super_admin` is TRUE, and this is the only place in the whole system that sets it —
 --     no screen can. It is what puts /platform within reach, so the organisations that matter
 --     can be created properly rather than by editing this file again.
+--   * The seat keeps copies of the email and name, and the invitation.
 --   * The token is hashed here. SHA2(x, 256) returns lowercase hex, which is byte-for-byte
 --     what the application computes when it looks the link up.
+SET @account_id = UUID();
+
+INSERT INTO accounts (id, email, display_name, password_hash, is_super_admin, created_at)
+VALUES (@account_id, LOWER(TRIM(@admin_email)), @admin_name, '', TRUE, CURRENT_TIMESTAMP(6));
+
 INSERT INTO users (
-  id, tenant_id, email, display_name, is_super_admin, status,
-  password_hash, invite_token_hash, invite_expires_at, created_at
+  id, tenant_id, account_id, email, display_name, status,
+  invite_token_hash, invite_expires_at, created_at
 )
 VALUES (
   @user_id,
   @tenant_id,
-  LOWER(@admin_email),
+  @account_id,
+  LOWER(TRIM(@admin_email)),
   @admin_name,
-  TRUE,
   'invited',
-  '',
   SHA2(@invite_token, 256),
   -- Seven days, the same window the application uses when it issues one.
   DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 7 DAY),
