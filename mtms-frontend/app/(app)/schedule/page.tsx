@@ -19,6 +19,8 @@ import {
   type Flag,
 } from '@/lib/shared/schedule';
 import type { AssignmentStatus, OwnerView, StepListView } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
+import { PersonName } from '@/components/PersonName';
 
 /**
  * Planned against actual, per assignment, over a six-week window.
@@ -131,7 +133,9 @@ export default function SchedulePage() {
 
   const people = useMemo(() => {
     const seen = new Map<string, string>();
-    rows.forEach((row) => seen.set(row.person.user_id, row.person.display_name));
+    rows.forEach((row) =>
+      seen.set(row.person.user_id, personLabel(row.person.display_name, row.person.email)),
+    );
     return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows]);
 
@@ -177,7 +181,7 @@ export default function SchedulePage() {
       />
 
       <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)', flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
-        <select className="input" value={person} onChange={(event) => setPerson(event.target.value)} style={{ width: 200 }} aria-label="Person">
+        <select className="input" value={person} onChange={(event) => setPerson(event.target.value)} style={{ width: 280 }} aria-label="Person">
           <option value="">Everyone</option>
           {people.map(([id, name]) => (
             <option key={id} value={id}>
@@ -265,7 +269,7 @@ export default function SchedulePage() {
                     </div>
                   </div>
                   <span style={{ padding: '6px 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {owner.display_name}
+                    <PersonName userId={owner.user_id}>{owner.display_name}</PersonName>
                   </span>
                   <div style={{ position: 'relative', height: 36 }}>
                     {days.map((day, index) => {

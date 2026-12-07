@@ -913,3 +913,11 @@ export function missingLine(missing: readonly string[]): string {
   const head = missing.slice(0, 4).join(', ');
   return `missing ${head}${missing.length > 4 ? ` +${missing.length - 4}` : ''}`;
 }
+
+/**
+ * How a person is offered in a picker: "Asha Rao · asha@acme.io". The name is what people know;
+ * the email tells two similar names apart, and is the one thing that is surely theirs.
+ */
+export function personLabel(name: string, email?: string | null): string {
+  return email ? `${name} · ${email}` : name;
+}

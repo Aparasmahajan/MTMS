@@ -250,6 +250,39 @@ class AccountsAcrossOrganisationsTest {
     }
 
     @Test
+    @DisplayName("the link says what it is for, and a new person may give their own name")
+    void ownNameOnAcceptance() {
+      AccessUseCases.Invited fresh =
+          accessUseCases.invite(anand(), "nova@azalio.io", "Nov", viewerInFlow, true);
+      AuthenticationService.InvitationPreview preview =
+          auth.previewInvitation(token(fresh.acceptUrl()));
+      assertEquals("new", preview.kind());
+      assertEquals("Nov", preview.displayName());
+      assertEquals("nova@azalio.io", preview.email());
+
+      // A name taken by somebody else is refused, and leaves the link usable.
+      assertThrows(
+          ServiceException.class,
+          () -> auth.acceptInvitation(token(fresh.acceptUrl()), "a-long-enough-password", "ritu"));
+      assertThrows(
+          ServiceException.class,
+          () -> auth.acceptInvitation(token(fresh.acceptUrl()), "a-long-enough-password", "n@x.io"));
+      auth.acceptInvitation(token(fresh.acceptUrl()), "a-long-enough-password", " Nova  Sharma ");
+      access.findByEmail("nova@azalio.io")
+          .forEach(seat -> assertEquals("Nova Sharma", seat.user().displayName()));
+
+      // Joining with an existing account: the preview says so, and the name sent is ignored.
+      AccessUseCases.Invited joining =
+          accessUseCases.invite(sara(), "ritu@azalio.io", "", viewerInSingles, true);
+      assertEquals("join", auth.previewInvitation(token(joining.acceptUrl())).kind());
+      auth.acceptInvitation(token(joining.acceptUrl()), PASSWORD, "Ritu Renamed");
+      access.findByEmail("ritu@azalio.io")
+          .forEach(seat -> assertEquals("Ritu", seat.user().displayName()));
+
+      assertThrows(ServiceException.class, () -> auth.previewInvitation("not-a-token"));
+    }
+
+    @Test
     @DisplayName("a name somebody else already has is refused, whatever its case")
     void duplicateName() {
       ServiceException refused =

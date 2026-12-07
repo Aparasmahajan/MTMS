@@ -255,14 +255,32 @@ public class AuthenticationService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Accepts an invitation: sets the password — or, for an account that already has one, checks
-   * it — activates the seat, and signs the person in there.
-   *
-   * <p>The token is looked up by its sha256 — the token itself was never stored — and cleared on
-   * use, so a link works exactly once.
+   * What an invitation link is for, so the page can ask the right questions before anything is
+   * sent: a new account (set a password, confirm your name), an existing account joining
+   * another organisation (enter your password), or a password reset. Holding the link is the
+   * only thing that shows this, and it shows nothing the link's holder could not learn by using
+   * it.
    */
-  @Transactional
-  public Session acceptInvitation(String token, String password) {
+  public record InvitationPreview(
+      String organisation, String email, String displayName, String kind) {}
+
+  @Transactional(readOnly = true)
+  public InvitationPreview previewInvitation(String token) {
+    Tenancy.UserWithSecret seat = invitedSeat(token);
+    String hash = seat.passwordHash();
+    boolean hasPassword = hash != null && !hash.isEmpty();
+    String kind =
+        seat.user().status() != Tenancy.UserStatus.INVITED
+            ? "reset"
+            : hasPassword ? "join" : "new";
+    String organisation =
+        access.findTenant(seat.user().tenantId()).map(Tenancy.Tenant::name).orElse("");
+    return new InvitationPreview(
+        organisation, seat.user().email(), seat.user().displayName(), kind);
+  }
+
+  /** The seat a link belongs to, refused when the link is unknown, expired or its seat removed. */
+  private Tenancy.UserWithSecret invitedSeat(String token) {
     Tenancy.UserWithSecret seat =
         access
             .findByInviteTokenHash(passwords.sha256(token == null ? "" : token))
@@ -270,22 +288,52 @@ public class AuthenticationService {
                 () ->
                     ServiceException.validation(
                         "That invitation link is not valid. Ask for a new one."));
-
     if (seat.inviteExpiresAt() == null || seat.inviteExpiresAt().isBefore(Instant.now())) {
       throw ServiceException.validation("That invitation has expired. Ask for a new one.");
     }
-
-    // Deactivated after the link was issued: the link must not be a way back in.
     if (seat.user().status() == Tenancy.UserStatus.DEACTIVATED) {
       throw ServiceException.validation(
           "This account has been removed from the organisation. Ask an administrator to restore"
               + " it.");
     }
+    return seat;
+  }
+
+  /**
+   * Accepts an invitation: sets the password — or, for an account that already has one, checks
+   * it — activates the seat, and signs the person in there.
+   *
+   * <p>A new account may also give its own name ({@code displayName}, optional): whoever invited
+   * them typed it, and may have typed an email or a nickname. An existing account keeps its name,
+   * which it changes on its profile; a reset link changes no name.
+   *
+   * <p>The token is looked up by its sha256 — the token itself was never stored — and cleared on
+   * use, so a link works exactly once.
+   */
+  @Transactional
+  public Session acceptInvitation(String token, String password) {
+    return acceptInvitation(token, password, null);
+  }
+
+  @Transactional
+  public Session acceptInvitation(String token, String password, String displayName) {
+    // Deactivated after the link was issued: the link must not be a way back in.
+    Tenancy.UserWithSecret seat = invitedSeat(token);
 
     SuspendedOrganisations.refuse(access, seat.user());
 
     String hash = seat.passwordHash();
     boolean hasPassword = hash != null && !hash.isEmpty();
+
+    // Checked before anything is written, so a taken name leaves the link usable.
+    boolean newAccount = seat.user().status() == Tenancy.UserStatus.INVITED && !hasPassword;
+    String name = seat.user().displayName();
+    if (newAccount && displayName != null && !displayName.isBlank()) {
+      name = PersonNames.clean(displayName);
+      if (!name.equals(seat.user().displayName())) {
+        PersonNames.requireFree(access, name, seat.user().email());
+      }
+    }
 
     if (seat.user().status() == Tenancy.UserStatus.INVITED && hasPassword) {
       // Joining another organisation with an account that already has a password. The link
@@ -310,9 +358,13 @@ public class AuthenticationService {
     Tenancy.User activated = seat.user();
     access.updateUser(
         new Tenancy.User(
-            activated.id(), activated.tenantId(), activated.email(), activated.displayName(),
+            activated.id(), activated.tenantId(), activated.email(), name,
             activated.isSuperAdmin(), Tenancy.UserStatus.ACTIVE, activated.lastLoginAt(),
             activated.createdAt()));
+    if (!name.equals(activated.displayName())) {
+      // The invitation row and anything recorded under the invited name follow.
+      access.rewriteRecordedName(activated.id(), activated.displayName(), name);
+    }
 
     access
         .findPendingInvitation(activated.tenantId(), activated.email())

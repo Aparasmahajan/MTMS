@@ -791,9 +791,13 @@ async function main() {
         email, display_name: `E2E owner ${RUN}`, role_id: orgadminRole.id, org_wide: true,
       });
       const owner = new Session('orgadmin');
+      const ownerToken = new URL(invited.meta.accept_url).searchParams.get('token');
+      const preview = await owner.raw('/api/v1/auth/invitation', 'POST', { token: ownerToken });
+      check('invitation · the link says it is a new account, under the invited name', preview.json?.data?.kind === 'new' && preview.json?.data?.display_name === `E2E owner ${RUN}`, JSON.stringify(preview.json));
       await owner.ok('accept', '/api/v1/auth/accept-invite', 'POST', {
-        token: new URL(invited.meta.accept_url).searchParams.get('token'), password: MEMBER_PASSWORD,
+        token: ownerToken, password: MEMBER_PASSWORD, display_name: `E2E Owner ${RUN} Named`,
       });
+      check('invitation · the name given on acceptance is kept', (await owner.snap()).me.display_name === `E2E Owner ${RUN} Named`, '');
       await owner.ok('open project', '/api/v1/projects/select', 'POST', { project_id: projectId });
       const mine = await owner.snap();
       check('orgadmin · sees the project', mine.project.id === projectId, mine.project.id);

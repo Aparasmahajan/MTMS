@@ -540,9 +540,19 @@ requests), with "Open" going to the screens above.
 - Tests: `OversightServiceTest` (4), backend 340 on MySQL, e2e-roles 685/685 (oversight checks for
   the Org admin, the super admin and a refused developer), access 69/69, shape 0 missing,
   cross-organisation 25/25, and the production build passes.
-- **Not done:** person names elsewhere linking to the Person tab, "name · email" in every
-  person picker, and asking for the name on accepting an invitation. (Open requests in the
-  console came with 5d.)
+- **Leftovers, done 7 Dec after 5e:**
+  - Names link to the person's page on the Organisation screen for an Org admin or the super
+    admin, and are plain text for everyone else. This covers the Access tables, the Schedule
+    rows, a sub-module's team chips and the Assignments grid.
+  - Every person picker shows "name · email": tickets, teams, assignments, leave, Access and the
+    Schedule filter.
+  - An invitation link is checked first (`POST /api/v1/auth/invitation`), which tells the page
+    whether it is a new account, an existing account joining, or a reset. A new person confirms
+    or changes their name when they accept; a name that is taken or contains an email is
+    refused, and the link still works. An existing account keeps its name.
+  - Tests: backend 348 on MySQL, e2e-roles 704/704 twice, access 69/69, shape 0 missing,
+    cross-organisation 25/25, and the build passes. (Open requests in the console came with
+    5d.)
 
 ### 5d. Requests: comments from the Org admin to project admins — DONE (33f569d)
 

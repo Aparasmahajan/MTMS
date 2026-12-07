@@ -21,6 +21,7 @@ import {
   todayIso,
 } from '@/lib/shared/tickets';
 import type { Snapshot, ThreadView, TicketType } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
 
 /**
  * Tickets — every question, issue, delay, redesign and defect raised in the project, as a board.
@@ -210,7 +211,7 @@ function TicketsBoard() {
           <option value="none">Unassigned</option>
           {people.map((person) => (
             <option key={person.id} value={person.id}>
-              {person.name}
+              {personLabel(person.name, person.email)}
             </option>
           ))}
         </select>

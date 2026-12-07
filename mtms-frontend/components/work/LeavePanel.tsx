@@ -7,6 +7,7 @@ import { send } from '@/lib/client/api';
 import { useBusy } from '@/lib/client/useBusy';
 import { today, workOf } from '@/lib/shared/schedule';
 import type { LeaveView, Snapshot } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
 
 const HOLIDAY = '__holiday__';
 
@@ -128,7 +129,7 @@ export function LeavePanel({ mode }: { mode: 'mine' | 'all' }) {
               <option value={HOLIDAY}>Holiday — everyone</option>
               {people.map((person) => (
                 <option key={person.id} value={person.id}>
-                  {person.display_name}
+                  {personLabel(person.display_name, person.email)}
                 </option>
               ))}
             </select>

@@ -98,15 +98,15 @@ describe('tickets', () => {
   it('offers active members as assignees, by name', () => {
     const snapshot = {
       members: [
-        { user_id: 'u2', display_name: 'Zed', status: 'active' },
-        { user_id: 'u1', display_name: 'Asha', status: 'active' },
+        { user_id: 'u2', display_name: 'Zed', email: 'zed@acme.io', status: 'active' },
+        { user_id: 'u1', display_name: 'Asha', email: 'asha@acme.io', status: 'active' },
         { user_id: 'u3', display_name: 'Gone', status: 'deactivated' },
       ],
       users: [],
     } as unknown as Pick<Snapshot, 'members' | 'users'>;
     expect(assignable(snapshot)).toEqual([
-      { id: 'u1', name: 'Asha' },
-      { id: 'u2', name: 'Zed' },
+      { id: 'u1', name: 'Asha', email: 'asha@acme.io' },
+      { id: 'u2', name: 'Zed', email: 'zed@acme.io' },
     ]);
   });
 

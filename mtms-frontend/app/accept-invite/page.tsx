@@ -1,8 +1,16 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ApiError, send } from '@/lib/client/api';
+
+/** What the link is for, as the service reads it before anything is sent. */
+interface InvitationPreview {
+  organisation: string;
+  email: string;
+  display_name: string;
+  kind: 'new' | 'join' | 'reset';
+}
 import { Blueprint } from '@/components/primitives';
 
 /**
@@ -22,6 +30,26 @@ function AcceptCard() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [existing, setExisting] = useState(false);
+  const [preview, setPreview] = useState<InvitationPreview | null>(null);
+  const [name, setName] = useState('');
+
+  // Ask what the link is for, so somebody joining with an account they already have is asked
+  // for that password straight away, and somebody new can put their own name.
+  useEffect(() => {
+    if (!token) return;
+    send<InvitationPreview>('/api/v1/auth/invitation', 'POST', { token })
+      .then(({ data }) => {
+        setPreview(data);
+        setExisting(data.kind === 'join');
+        // An email typed in as the name is no name; start them with an empty box instead.
+        setName(data.display_name.includes('@') ? '' : data.display_name);
+      })
+      .catch((caught) => {
+        setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
+      });
+  }, [token]);
+
+  const asksName = preview?.kind === 'new' && !existing;
 
   async function submit() {
     if (!token) {
@@ -42,11 +70,23 @@ function AcceptCard() {
       setError('Enter the password you already use.');
       return;
     }
+    if (asksName && !name.trim()) {
+      setError('Enter your name, as your colleagues will see it.');
+      return;
+    }
+    if (asksName && name.includes('@')) {
+      setError('Use your name, not an email address.');
+      return;
+    }
 
     setBusy(true);
     setError('');
     try {
-      await send('/api/v1/auth/accept-invite', 'POST', { token, password });
+      await send('/api/v1/auth/accept-invite', 'POST', {
+        token,
+        password,
+        ...(asksName ? { display_name: name.trim() } : {}),
+      });
       router.push('/');
       router.refresh();
     } catch (caught) {
@@ -73,10 +113,22 @@ function AcceptCard() {
       }}
     >
       <Blueprint style={{ width: 400, maxWidth: '100%', padding: 'var(--space-8)' }}>
-        <div className="kicker">Invitation</div>
+        <div className="kicker">
+          {preview?.kind === 'reset' ? 'Password reset' : 'Invitation'}
+          {preview?.organisation ? ` · ${preview.organisation}` : ''}
+        </div>
         <h2 style={{ margin: '0 0 var(--space-2)' }}>
-          {existing ? 'Join with your account' : 'Set your password'}
+          {existing
+            ? 'Join with your account'
+            : preview?.kind === 'reset'
+              ? 'Choose a new password'
+              : 'Set your password'}
         </h2>
+        {preview ? (
+          <div className="mono" style={{ fontSize: 12, color: 'var(--color-neutral-600)', marginBottom: 'var(--space-2)' }}>
+            {preview.email}
+          </div>
+        ) : null}
         <div className="lede" style={{ marginBottom: 'var(--space-6)' }}>
           {existing
             ? 'You already have an account with this email address. Enter the password you use now to join — it stays the same everywhere.'
@@ -90,6 +142,27 @@ function AcceptCard() {
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
         >
+          {asksName ? (
+            <label
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-1)',
+                fontSize: 13,
+                color: 'var(--color-neutral-700)',
+              }}
+            >
+              Your name
+              <input
+                className="input"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                autoComplete="name"
+                maxLength={120}
+                placeholder="As your colleagues will see it"
+              />
+            </label>
+          ) : null}
           <label
             style={{
               display: 'flex',
@@ -138,18 +211,21 @@ function AcceptCard() {
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy ? 'Signing in…' : existing ? 'Join and sign in' : 'Set password and sign in'}
           </button>
-          <button
-            type="button"
-            className="btn btn-block"
-            onClick={() => {
-              setExisting((value) => !value);
-              setError('');
-              setPassword('');
-              setConfirm('');
-            }}
-          >
-            {existing ? 'I am new here — set a password' : 'I already have an account'}
-          </button>
+          {/* Only when the service could not say which it is; otherwise it already knows. */}
+          {preview ? null : (
+            <button
+              type="button"
+              className="btn btn-block"
+              onClick={() => {
+                setExisting((value) => !value);
+                setError('');
+                setPassword('');
+                setConfirm('');
+              }}
+            >
+              {existing ? 'I am new here — set a password' : 'I already have an account'}
+            </button>
+          )}
         </form>
       </Blueprint>
     </div>

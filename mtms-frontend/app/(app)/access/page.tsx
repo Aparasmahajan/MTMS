@@ -13,6 +13,8 @@ import {
   type PermissionKey,
 } from '@/lib/shared/permissions';
 import type { Snapshot } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
+import { PersonName } from '@/components/PersonName';
 
 /**
  * Access — the whole model in one screen: who sits where, who is invited, and exactly
@@ -626,7 +628,9 @@ export default function AccessPage() {
           <tbody>
             {members.map((member) => (
               <tr key={member.membership_id}>
-                <td style={{ whiteSpace: 'nowrap' }}>{member.display_name}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <PersonName userId={member.user_id}>{member.display_name}</PersonName>
+                </td>
                 <td className="mono" style={{ fontSize: 12 }}>
                   {member.email}
                 </td>
@@ -753,7 +757,7 @@ export default function AccessPage() {
           <option value="">Someone already in {org.name}…</option>
           {addable.map((user) => (
             <option key={user.id} value={user.id}>
-              {user.display_name} — {user.email}
+              {personLabel(user.display_name, user.email)}
             </option>
           ))}
         </select>
@@ -866,7 +870,7 @@ export default function AccessPage() {
               return (
                 <tr key={user.id} style={removed ? { opacity: 0.55 } : undefined}>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {user.display_name}
+                    <PersonName userId={user.id}>{user.display_name}</PersonName>
                     {user.display_name.includes('@') ? (
                       <span
                         className="tag"

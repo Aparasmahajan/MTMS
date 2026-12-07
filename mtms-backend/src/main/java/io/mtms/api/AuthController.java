@@ -66,7 +66,20 @@ public class AuthController {
 
   public record LoginRequest(@Email @NotBlank String email, @NotBlank String password) {}
 
-  public record AcceptInviteRequest(@NotBlank String token, @NotBlank String password) {}
+  public record AcceptInviteRequest(
+      @NotBlank String token, @NotBlank String password, String displayName) {}
+
+  public record InvitationRequest(@NotBlank String token) {}
+
+  /**
+   * What an invitation link is for — a new account, joining with an existing one, or a reset —
+   * and the name it was issued under. POST so the token stays out of access logs.
+   */
+  @PostMapping("/invitation")
+  public ApiResponse.Success<AuthenticationService.InvitationPreview> invitation(
+      @Valid @RequestBody InvitationRequest request) {
+    return ApiResponse.ok(authentication.previewInvitation(request.token()));
+  }
 
   @PostMapping("/login")
   public ResponseEntity<ApiResponse.Success<Map<String, Object>>> login(
@@ -104,7 +117,8 @@ public class AuthController {
   @PostMapping("/accept-invite")
   public ResponseEntity<ApiResponse.Success<Map<String, Object>>> acceptInvite(
       @Valid @RequestBody AcceptInviteRequest request) {
-    return withSession(authentication.acceptInvitation(request.token(), request.password()));
+    return withSession(authentication.acceptInvitation(
+            request.token(), request.password(), request.displayName()));
   }
 
   public record SwitchOrganisationRequest(@NotBlank String tenantId) {}
