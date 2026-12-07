@@ -70,6 +70,8 @@ public record PlatformView(Me me, List<Organisation> organisations, List<Audit.P
       int configuredProjectCount,
       int userCount,
       int subModuleCount,
+      /** Requests to its projects not yet done or declined. */
+      int openRequests,
       List<Administrator> admins,
       List<ProjectAdministrator> orgWideAdmins,
       List<ProjectAdministrator> orgAdmins,

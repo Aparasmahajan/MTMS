@@ -98,12 +98,23 @@ public record Snapshot(
        * Every organisation this person's account can open right now, the current one included,
        * for the organisation switcher. Read per request, never cached with the project.
        */
-      List<Org> organisations) {
+      List<Org> organisations,
+      /**
+       * Requests from the organisation still open on this project, for the Admin menu's badge.
+       * Zero unless the reader manages people here. Read per request, like the organisations.
+       */
+      int openRequests) {
 
     public Me withOrganisations(List<Org> organisations) {
       return new Me(
           userId, displayName, email, roleNames, permissions, isSuperAdmin, canCreateProjects,
-          organisationPermissions, organisations);
+          organisationPermissions, organisations, openRequests);
+    }
+
+    public Me withOpenRequests(int count) {
+      return new Me(
+          userId, displayName, email, roleNames, permissions, isSuperAdmin, canCreateProjects,
+          organisationPermissions, organisations, count);
     }
   }
 

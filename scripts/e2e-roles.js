@@ -832,6 +832,46 @@ async function main() {
       check('organisation · a person lists their project and role', devRow?.projects?.some((p) => p.project_id === projectId), JSON.stringify(devRow?.projects));
       const refused = await people.dev.session.raw('/api/v1/organisation/oversight');
       check('organisation · refused to a developer', refused.status === 403, `got ${refused.status}`);
+
+      // Requests: the Org admin asks, the project's admin answers. Nothing changes by itself.
+      const manager = people.subadmin.session;
+      const badgeBefore = (await manager.snap()).me.open_requests ?? 0;
+      const raised = await owner.raw('/api/v1/requests', 'POST', {
+        project_id: projectId, kind: 'release', subject_user_id: people.dev.userId,
+        note: `Release dev ${RUN}`, due_date: '2027-01-15',
+      });
+      check('requests · the Org admin sends one', raised.status === 200, `${raised.status}: ${raised.json?.error?.message}`);
+      const requestId = raised.json?.data?.id;
+      const noPerson = await owner.raw('/api/v1/requests', 'POST', { project_id: projectId, kind: 'assign', note: 'x' });
+      check('requests · release and assign need a person', noPerson.status === 422, `got ${noPerson.status}`);
+      const byDev = await people.dev.session.raw('/api/v1/requests', 'POST', { project_id: projectId, kind: 'note', note: 'x' });
+      check('requests · a developer cannot send one', byDev.status === 403, `got ${byDev.status}`);
+      const bySub = await manager.raw('/api/v1/requests', 'POST', { project_id: projectId, kind: 'note', note: 'x' });
+      check('requests · a project admin cannot send one', bySub.status === 403, `got ${bySub.status}`);
+      const devList = await people.dev.session.raw('/api/v1/requests');
+      check('requests · a developer cannot read the project\u2019s', devList.status === 403, `got ${devList.status}`);
+
+      const managerSnap = await manager.snap();
+      check('requests · the project admin is notified', managerSnap.notifications.some((n) => n.kind === 'request' && n.body.includes(`Release dev ${RUN}`)), JSON.stringify(managerSnap.notifications.slice(0, 2)));
+      check('requests · the Admin menu counts it', (managerSnap.me.open_requests ?? 0) === badgeBefore + 1, `${badgeBefore} → ${managerSnap.me.open_requests}`);
+      const listed = (await manager.ok('project requests', '/api/v1/requests')).data.find((r) => r.id === requestId);
+      check('requests · on the project\u2019s Requests page, with its moves', listed?.status === 'open' && JSON.stringify(listed?.next) === '["accepted","declined"]' && listed?.subject_email?.startsWith('e2e-dev-'), JSON.stringify(listed));
+      check('requests · the developer is not notified', !(await people.dev.session.snap()).notifications.some((n) => n.kind === 'request' && n.body.includes(`Release dev ${RUN}`)), '');
+
+      const skip = await manager.raw(`/api/v1/requests/${requestId}/status`, 'PATCH', { status: 'done' });
+      check('requests · cannot skip accepting', skip.status === 422, `got ${skip.status}`);
+      await manager.ok('accept', `/api/v1/requests/${requestId}/status`, 'PATCH', { status: 'accepted' });
+      check('requests · the Org admin is told it was accepted', (await owner.snap()).notifications.some((n) => n.kind === 'request' && n.title.includes('accepted')), '');
+      await manager.ok('reply', `/api/v1/requests/${requestId}/comments`, 'POST', { body: 'On it.' });
+      const fromOrg = (await owner.ok('organisation requests', '/api/v1/requests?scope=organisation')).data.find((r) => r.id === requestId);
+      check('requests · the Org admin sees it accepted, stamped, with the reply', fromOrg?.status === 'accepted' && Boolean(fromOrg?.status_by) && fromOrg?.comments?.[0]?.body === 'On it.', JSON.stringify(fromOrg));
+      check('requests · the Org admin is told of the reply', (await owner.snap()).notifications.some((n) => n.kind === 'request' && n.title.includes('replied')), '');
+      await manager.ok('done', `/api/v1/requests/${requestId}/status`, 'PATCH', { status: 'done' });
+      check('requests · done leaves the count', ((await manager.snap()).me.open_requests ?? 0) === badgeBefore, '');
+      const stillDev = (await admin.snap()).members.find((m) => m.user_id === people.dev.userId);
+      check('requests · nothing changed by itself: the developer is still on the project', Boolean(stillDev), '');
+      const devOrgList = await people.dev.session.raw('/api/v1/requests?scope=organisation');
+      check('requests · the organisation\u2019s list is refused to a developer', devOrgList.status === 403, `got ${devOrgList.status}`);
     }
   }
 
@@ -859,6 +899,7 @@ async function main() {
     check('super · the visit is in the platform log', log.some((e) => e.action === 'organisation.opened' && e.tenant_id === tenantId), JSON.stringify(log.slice(0, 2)));
     const listed = (await admin.ok('platform view', '/api/v1/platform/organisations')).data.organisations.find((o) => o.id === tenantId);
     check('super · Org admins listed separately in the console', Array.isArray(listed?.org_admins), JSON.stringify(Object.keys(listed ?? {})));
+    check('super · the console counts open requests', typeof listed?.open_requests === 'number', JSON.stringify(Object.keys(listed ?? {})));
     // Signing in lands where you were last, so go home: the next run starts there.
     await visitor.ok('switch back', '/api/v1/auth/switch-organisation', 'POST', { tenant_id: home });
   }

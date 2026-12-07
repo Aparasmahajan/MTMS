@@ -46,6 +46,8 @@ export interface OrganisationView {
   configured_project_count: number;
   user_count: number;
   sub_module_count: number;
+  /** Requests from its Org admins to its projects, not yet done or declined. Optional for older servers. */
+  open_requests?: number;
   /** Who can administer it, so an organisation is never left without an owner. */
   admins: { display_name: string; email: string; status: string }[];
   /**

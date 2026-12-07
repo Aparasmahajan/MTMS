@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { RequestList } from '@/components/RequestList';
 import { TabBar } from '@/components/TabBar';
 import { useTracker } from '@/components/TrackerProvider';
 import { Bar, Chip, PageTitle, SectionHeading } from '@/components/primitives';
@@ -16,6 +17,13 @@ import {
   type OversightPerson,
   type OversightView,
 } from '@/lib/shared/oversight';
+import {
+  isOpenRequest,
+  namesPerson,
+  REQUEST_KINDS,
+  type RequestKind,
+  type RequestView,
+} from '@/lib/shared/requests';
 
 /**
  * The organisation at a glance — every project and every person — for an Org admin or the super
@@ -28,6 +36,7 @@ const TABS = [
   { key: 'projects', label: 'Projects' },
   { key: 'people', label: 'People' },
   { key: 'person', label: 'Person' },
+  { key: 'requests', label: 'Requests' },
 ] as const;
 
 type Tab = (typeof TABS)[number]['key'];
@@ -50,22 +59,31 @@ function Organisation() {
   const personId = params.get('person');
 
   const [view, setView] = useState<OversightView | null>(null);
+  const [requests, setRequests] = useState<RequestView[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const allowed =
     snapshot.me.is_super_admin || (snapshot.me.organisation_permissions ?? []).includes('org.monitor');
+  const mayRaise =
+    snapshot.me.is_super_admin || (snapshot.me.organisation_permissions ?? []).includes('org.request');
+
+  const loadRequests = useCallback(async () => {
+    const { data } = await get<RequestView[]>('/api/v1/requests?scope=organisation');
+    setRequests(data);
+  }, []);
 
   const load = useCallback(async () => {
     try {
-      const { data } = await get<OversightView>(
-        `/api/v1/organisation/oversight?today=${todayIso()}`,
-      );
+      const [{ data }] = await Promise.all([
+        get<OversightView>(`/api/v1/organisation/oversight?today=${todayIso()}`),
+        loadRequests(),
+      ]);
       setView(data);
       setError(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
     }
-  }, []);
+  }, [loadRequests]);
 
   useEffect(() => {
     if (allowed) void load();
@@ -121,7 +139,11 @@ function Organisation() {
         tab={tab}
         counts={
           view
-            ? { projects: String(view.projects.length), people: String(view.people.length) }
+            ? {
+                projects: String(view.projects.length),
+                people: String(view.people.length),
+                requests: String(requests.filter(isOpenRequest).length),
+              }
             : {}
         }
         onChange={(next) => go(next, next === 'person' ? personId ?? undefined : undefined)}
@@ -143,10 +165,26 @@ function Organisation() {
       ) : null}
       {view && tab === 'person' ? (
         person ? (
-          <PersonTab view={view} person={person} onOpen={(id) => void openProject(id)} />
+          <PersonTab
+            view={view}
+            person={person}
+            onOpen={(id) => void openProject(id)}
+            requests={requests.filter((request) => request.subject_user_id === person.user_id)}
+            onRequestsChanged={loadRequests}
+            onRaise={mayRaise ? () => go('requests', person.user_id) : undefined}
+          />
         ) : (
           <div className="lede">Pick somebody on the People tab to see everything they are on.</div>
         )
+      ) : null}
+      {view && tab === 'requests' ? (
+        <RequestsTab
+          view={view}
+          requests={requests}
+          mayRaise={mayRaise}
+          initialPerson={personId}
+          onChanged={loadRequests}
+        />
       ) : null}
     </div>
   );
@@ -430,10 +468,17 @@ function PersonTab({
   view,
   person,
   onOpen,
+  requests,
+  onRequestsChanged,
+  onRaise,
 }: {
   view: OversightView;
   person: OversightPerson;
   onOpen: (id: string) => void;
+  requests: RequestView[];
+  onRequestsChanged: () => Promise<void>;
+  /** Absent when the reader may not send requests. */
+  onRaise?: () => void;
 }) {
   const open = person.assignments.filter((assignment) => assignment.status !== 'done');
   const done = person.assignments.length - open.length;
@@ -479,6 +524,16 @@ function PersonTab({
         </ul>
       )}
 
+      <SectionHeading>Requests about {person.display_name}</SectionHeading>
+      {onRaise ? (
+        <div style={{ marginBottom: 'var(--space-2)' }}>
+          <button type="button" className="btn btn-secondary" onClick={onRaise}>
+            Send a request about {person.display_name}
+          </button>
+        </div>
+      ) : null}
+      <RequestList requests={requests} onChanged={onRequestsChanged} empty="None." />
+
       <SectionHeading>Recent work log</SectionHeading>
       <table className="table">
         <thead>
@@ -512,6 +567,193 @@ function PersonTab({
         </tbody>
       </table>
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Requests
+// ---------------------------------------------------------------------------
+
+function RequestsTab({
+  view,
+  requests,
+  mayRaise,
+  initialPerson,
+  onChanged,
+}: {
+  view: OversightView;
+  requests: RequestView[];
+  mayRaise: boolean;
+  initialPerson: string | null;
+  onChanged: () => Promise<void>;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const open = requests.filter(isOpenRequest);
+  return (
+    <>
+      {mayRaise ? <RaiseForm view={view} initialPerson={initialPerson} onRaised={onChanged} /> : null}
+      <SectionHeading first={!mayRaise}>Sent to projects</SectionHeading>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
+        <Chip label={`Open (${open.length})`} active={!showAll} onClick={() => setShowAll(false)} />
+        <Chip label={`All (${requests.length})`} active={showAll} onClick={() => setShowAll(true)} />
+      </div>
+      <RequestList
+        requests={showAll ? requests : open}
+        onChanged={onChanged}
+        empty={showAll ? 'No requests yet.' : 'Nothing open.'}
+      />
+    </>
+  );
+}
+
+/**
+ * Ask a project's admins for something. Sends a notification to whoever manages people on that
+ * project; nothing changes until they act.
+ */
+function RaiseForm({
+  view,
+  initialPerson,
+  onRaised,
+}: {
+  view: OversightView;
+  initialPerson: string | null;
+  onRaised: () => Promise<void>;
+}) {
+  const subject = view.people.find((entry) => entry.user_id === initialPerson) ?? null;
+  const live = view.projects.filter((project) => !project.archived);
+  const [kind, setKind] = useState<RequestKind>(subject ? 'release' : 'note');
+  const [personId, setPersonId] = useState(subject?.user_id ?? '');
+  const [projectId, setProjectId] = useState(
+    subject?.projects.length === 1 ? subject.projects[0]!.project_id : '',
+  );
+  const [note, setNote] = useState('');
+  const [due, setDue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+
+  const people = useMemo(
+    () =>
+      view.people
+        .filter((entry) => entry.status !== 'deactivated')
+        .sort((a, b) => a.display_name.localeCompare(b.display_name)),
+    [view.people],
+  );
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    setSent(null);
+    try {
+      await send('/api/v1/requests', 'POST', {
+        project_id: projectId,
+        kind,
+        subject_user_id: namesPerson(kind) ? personId : null,
+        note,
+        due_date: due || null,
+      });
+      const key = view.projects.find((project) => project.id === projectId)?.key ?? 'the project';
+      setSent(`Sent to ${key}'s admins.`);
+      setNote('');
+      setDue('');
+      await onRaised();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ready =
+    projectId !== '' && note.trim() !== '' && (!namesPerson(kind) || personId !== '');
+
+  return (
+    <form
+      className="bordered"
+      style={{ padding: 'var(--space-3) var(--space-4)', display: 'grid', gap: 'var(--space-2)' }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready) void submit();
+      }}
+    >
+      <div style={{ fontWeight: 600 }}>Send a request to a project</div>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+        {REQUEST_KINDS.map((entry) => (
+          <Chip
+            key={entry.key}
+            label={`${entry.label}: ${entry.hint.toLowerCase()}`}
+            active={kind === entry.key}
+            onClick={() => setKind(entry.key)}
+          />
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+        <select
+          className="input"
+          style={{ height: 30, fontSize: 13, width: 220 }}
+          value={projectId}
+          onChange={(event) => setProjectId(event.target.value)}
+          aria-label="Project"
+        >
+          <option value="">Project…</option>
+          {live.map((project) => (
+            <option key={project.id} value={project.id}>
+              {project.key} · {project.name}
+            </option>
+          ))}
+        </select>
+        {namesPerson(kind) ? (
+          <select
+            className="input"
+            style={{ height: 30, fontSize: 13, width: 300 }}
+            value={personId}
+            onChange={(event) => setPersonId(event.target.value)}
+            aria-label="Person"
+          >
+            <option value="">Person…</option>
+            {people.map((entry) => (
+              <option key={entry.user_id} value={entry.user_id}>
+                {entry.display_name} · {entry.email}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <label style={{ fontSize: 12, display: 'flex', gap: 6, alignItems: 'center' }}>
+          by
+          <input
+            type="date"
+            className="input"
+            style={{ height: 30, fontSize: 13 }}
+            value={due}
+            onChange={(event) => setDue(event.target.value)}
+            aria-label="Wanted by"
+          />
+        </label>
+      </div>
+      <textarea
+        className="input"
+        rows={3}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        placeholder="What you are asking for, and why"
+        aria-label="Request"
+        maxLength={2000}
+      />
+      <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+        <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
+          {busy ? 'Sending…' : 'Send'}
+        </button>
+        <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
+          It changes nothing by itself; the project&rsquo;s admins act on it and mark it done.
+        </span>
+      </div>
+      {sent ? <div style={{ fontSize: 13 }}>{sent}</div> : null}
+      {error ? (
+        <div className="error-note" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </form>
   );
 }
 

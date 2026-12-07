@@ -495,7 +495,7 @@ two accounts, with two passwords and possibly two names. That changes:
   hold **no permissions at all**. That is unrelated to this change, but anyone on them can see
   nothing. Worth a look before the deploy.
 
-### 5c. Oversight screens — BUILT 7 Dec (uncommitted)
+### 5c. Oversight screens — DONE (ddf58e5)
 
 A new **Organisation** item in the top nav, shown with `org.monitor`. Tabs use `?tab=`, like
 Configure and the sub-module screen. The screens are built from the existing parts (`PageTitle`,
@@ -541,10 +541,10 @@ requests), with "Open" going to the screens above.
   the Org admin, the super admin and a refused developer), access 69/69, shape 0 missing,
   cross-organisation 25/25, and the production build passes.
 - **Not done:** person names elsewhere linking to the Person tab, "name · email" in every
-  person picker, asking for the name on accepting an invitation, and open requests in the console
-  (they need 5d).
+  person picker, and asking for the name on accepting an invitation. (Open requests in the
+  console came with 5d.)
 
-### 5d. Requests: comments from the Org admin to project admins
+### 5d. Requests: comments from the Org admin to project admins — BUILT 7 Dec (uncommitted)
 
 - A request belongs to a project and names a **kind**:
   - *Release*: free this person from the project.
@@ -567,6 +567,35 @@ requests), with "Open" going to the screens above.
   conversation, not a hidden switch.
 - Migration: `resource_requests` and `resource_request_comments`, plus the new notification
   kind.
+
+**As built (7 Dec):**
+
+- V13: `resource_requests` and `resource_request_comments`. Names on them follow a rename like
+  every other recorded name.
+- `RequestUseCases` and `/api/v1/requests`:
+  - `GET` lists the open project's requests; `?scope=organisation` lists every one.
+  - `POST` sends one. It needs `org.request` held organisation-wide, or the super admin.
+  - `PATCH /{id}/status` and `POST /{id}/comments` answer and reply.
+  - Statuses only move open → accepted or declined, then accepted → done. Each move records who
+    and when.
+  - Somebody who cannot see a request is told it does not exist.
+- **Who is notified:** whoever manages people on that project through a role there. Org admins
+  and Admins hear only when the project has no such person, so they are not told about every
+  request in the organisation. The sender hears of each status change and reply.
+- **Screens:**
+  - The Organisation screen has a **Requests** tab with a send form and the list. The person
+    picker shows name · email.
+  - The Person tab lists requests about that person, with a "Send a request about…" button.
+  - The Admin menu has **Requests** for people managers, with a count of open requests on the
+    menu and the entry.
+  - The console shows open requests per organisation.
+- **Tests:**
+  - `RequestsTest` (7).
+  - Backend: 347 on MySQL.
+  - e2e-roles: 702/702 twice, with 17 request checks.
+  - access 69/69, shape 0 missing, cross-organisation 25/25.
+  - The production dump copy upgrades to V13.
+  - The production build passes.
 
 ### 5e. Wording
 

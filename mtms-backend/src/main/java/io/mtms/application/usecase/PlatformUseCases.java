@@ -67,6 +67,7 @@ public class PlatformUseCases {
   private final Mailer mailer;
   private final MtmsProperties properties;
   private final MutationSupport support;
+  private io.mtms.application.port.RequestRepository requests;
 
   private io.mtms.application.port.TicketRepository tickets;
 
@@ -91,6 +92,12 @@ public class PlatformUseCases {
     this.mailer = mailer;
     this.properties = properties;
     this.support = support;
+  }
+
+  /** Optional so tests that build this by hand need not supply it. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setRequestRepository(io.mtms.application.port.RequestRepository requests) {
+    this.requests = requests;
   }
 
   /**
@@ -177,6 +184,12 @@ public class PlatformUseCases {
               (int) tenantProjects.stream().filter(Projects.Project::configured).count(),
               users.size(),
               tenantProjects.stream().mapToInt(p -> subModuleCounts.getOrDefault(p.id(), 0)).sum(),
+              requests == null
+                  ? 0
+                  : (int)
+                      requests.byTenant(tenant.id()).stream()
+                          .filter(request -> request.status().isOpen())
+                          .count(),
               admins,
               // Passing null as the project id means "organisation-wide only": the same
               // assembly as a project row, filtered to the grants that are not tied to one.

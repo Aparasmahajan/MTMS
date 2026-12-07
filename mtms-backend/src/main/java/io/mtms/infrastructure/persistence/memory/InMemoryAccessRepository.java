@@ -151,6 +151,7 @@ public class InMemoryAccessRepository implements AccessRepository {
             .map(project -> project.id())
             .collect(java.util.stream.Collectors.toSet());
     NameRewrites.apply(db, projects, oldName, newName);
+    NameRewrites.applyToRequests(db, tenants, oldName, newName);
   }
 
   @Override

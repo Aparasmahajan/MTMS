@@ -439,6 +439,12 @@ Any link sent to them before this stops ` +
               {organisation.project_count}{' '}
               {organisation.project_count === 1 ? 'project' : 'projects'} ·{' '}
               {organisation.sub_module_count} modules · {organisation.user_count} people
+              {organisation.open_requests ? (
+                <>
+                  {' '}· {organisation.open_requests} open{' '}
+                  {organisation.open_requests === 1 ? 'request' : 'requests'}
+                </>
+              ) : null}
             </span>
             <button
               type="button"

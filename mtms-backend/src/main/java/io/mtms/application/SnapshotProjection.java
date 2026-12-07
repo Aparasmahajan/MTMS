@@ -576,7 +576,8 @@ public final class SnapshotProjection {
         actor.isSuperAdmin(),
         canCreateProjects(actor, access),
         organisationPermissions(actor, access),
-        List.of());
+        List.of(),
+        0);
   }
 
   /**

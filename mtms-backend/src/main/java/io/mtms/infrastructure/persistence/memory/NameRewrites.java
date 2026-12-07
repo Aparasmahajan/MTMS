@@ -49,6 +49,32 @@ final class NameRewrites {
                 module.createdAt()));
   }
 
+  /** Requests and their replies, in the given organisations. */
+  static void applyToRequests(
+      InMemoryDatabase db, Set<UUID> tenants, String oldName, String newName) {
+    replace(
+        db.requests,
+        r -> tenants.contains(r.tenantId())
+            && (oldName.equals(r.raisedBy()) || oldName.equals(r.statusBy())),
+        r ->
+            new io.mtms.domain.model.Requests.Request(
+                r.id(), r.tenantId(), r.projectId(), r.kind(), r.subjectUserId(), r.note(),
+                r.dueDate(), r.status(), r.raisedById(),
+                oldName.equals(r.raisedBy()) ? newName : r.raisedBy(), r.raisedAt(),
+                oldName.equals(r.statusBy()) ? newName : r.statusBy(), r.statusAt()));
+    Set<UUID> ids =
+        db.requests.stream()
+            .filter(r -> tenants.contains(r.tenantId()))
+            .map(io.mtms.domain.model.Requests.Request::id)
+            .collect(java.util.stream.Collectors.toSet());
+    replace(
+        db.requestComments,
+        c -> ids.contains(c.requestId()) && oldName.equals(c.author()),
+        c ->
+            new io.mtms.domain.model.Requests.Comment(
+                c.id(), c.requestId(), c.authorId(), newName, c.body(), c.createdAt()));
+  }
+
   private static <T> void replace(List<T> rows, Predicate<T> match, Function<T, T> change) {
     for (int i = 0; i < rows.size(); i++) {
       if (match.test(rows.get(i))) {

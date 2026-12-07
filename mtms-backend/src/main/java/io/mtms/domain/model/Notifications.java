@@ -60,7 +60,9 @@ public final class Notifications {
      * the top of the screen and was gone the moment anything was clicked. The inbox is the one
      * place in this application that remembers.
      */
-    ACCOUNT("account");
+    ACCOUNT("account"),
+    /** A request from the organisation to a project's admins, or a reply or status change on one. */
+    REQUEST("request");
 
     private final String wire;
 

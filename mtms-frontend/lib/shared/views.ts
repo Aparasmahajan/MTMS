@@ -346,7 +346,8 @@ export interface NotificationView {
     | 'assignment'
     | 'assignment.due'
     | 'assignment.overdue'
-    | 'ticket';
+    | 'ticket'
+    | 'request';
   title: string;
   body: string;
   link: string;
@@ -673,6 +674,11 @@ export interface Snapshot {
      * service that does not send it shows no switcher rather than crashing.
      */
     organisations?: { id: string; name: string }[];
+    /**
+     * Requests from the organisation to this project not yet done or declined, for the Admin
+     * menu's badge. Zero unless this person manages people here. Optional for older services.
+     */
+    open_requests?: number;
   };
   org: { id: string; name: string };
   /**

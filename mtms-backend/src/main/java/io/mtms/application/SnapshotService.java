@@ -32,6 +32,7 @@ public class SnapshotService {
   private final NotificationRepository notifications;
   private final SnapshotCache cache;
   private final SnapshotProjection projection;
+  private io.mtms.application.port.RequestRepository requests;
 
   public SnapshotService(
       ProjectRepository projects,
@@ -77,7 +78,7 @@ public class SnapshotService {
             .toList();
 
     if (cached != null) {
-      return withOrganisations(withInbox(cached, inbox), organisations);
+      return withOrganisations(withInbox(cached, inbox), organisations, openRequests(actor));
     }
 
     Snapshot snapshot =
@@ -94,13 +95,34 @@ public class SnapshotService {
     // messages to the next — the key includes the user, but being explicit costs nothing and
     // the alternative failure is somebody reading another person's notifications.
     cache.put(key, withInbox(snapshot, List.of()));
-    return withOrganisations(snapshot, organisations);
+    return withOrganisations(snapshot, organisations, openRequests(actor));
+  }
+
+  /**
+   * Requests still open on this project, for the Admin menu's badge, when the reader manages
+   * people here. Per request, like the inbox: a request arriving does not move the revision.
+   */
+  private int openRequests(Actor actor) {
+    if (requests == null
+        || !(actor.can(io.mtms.domain.PermissionKey.ASSIGNMENT_MANAGE)
+            || actor.can(io.mtms.domain.PermissionKey.PROJECT_MEMBERS_MANAGE))) {
+      return 0;
+    }
+    return requests.openOn(actor.tenantId(), actor.projectId());
+  }
+
+  /** Optional so tests that build this by hand need not supply it. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setRequestRepository(io.mtms.application.port.RequestRepository requests) {
+    this.requests = requests;
   }
 
   /** Which organisations the switcher offers: per request, like the inbox, for the same reason. */
-  private static Snapshot withOrganisations(Snapshot snapshot, List<Snapshot.Org> organisations) {
+  private static Snapshot withOrganisations(
+      Snapshot snapshot, List<Snapshot.Org> organisations, int openRequests) {
     return new Snapshot(
-        snapshot.me().withOrganisations(organisations), snapshot.org(), snapshot.project(),
+        snapshot.me().withOrganisations(organisations).withOpenRequests(openRequests),
+        snapshot.org(), snapshot.project(),
         snapshot.projects(), snapshot.config(), snapshot.subModules(), snapshot.audit(),
         snapshot.tickets(), snapshot.library(), snapshot.roles(), snapshot.users(),
         snapshot.members(), snapshot.invitations(), snapshot.stepLibrary(),

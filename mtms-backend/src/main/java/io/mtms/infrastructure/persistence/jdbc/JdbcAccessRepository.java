@@ -162,6 +162,18 @@ public class JdbcAccessRepository implements AccessRepository {
       jdbc.update(
           "UPDATE invitations SET invited_by = ? WHERE tenant_id = ? AND invited_by = ?",
           newName, tenant, oldName);
+      jdbc.update(
+          "UPDATE resource_requests SET raised_by = ? WHERE tenant_id = ? AND raised_by = ?",
+          newName, tenant, oldName);
+      jdbc.update(
+          "UPDATE resource_requests SET status_by = ? WHERE tenant_id = ? AND status_by = ?",
+          newName, tenant, oldName);
+      jdbc.update(
+          """
+          UPDATE resource_request_comments c JOIN resource_requests r ON r.id = c.request_id
+             SET c.author = ? WHERE r.tenant_id = ? AND c.author = ?
+          """,
+          newName, tenant, oldName);
       for (String[] column :
           new String[][] {
             {"sub_modules", "fni_closed_by"},
