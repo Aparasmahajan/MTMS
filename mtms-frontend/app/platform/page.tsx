@@ -823,7 +823,7 @@ Any link sent to them before this stops ` +
       >
         <strong style={{ fontWeight: 500 }}>This screen never touches project data.</strong> It
         creates organisations, invites their first administrators and adds empty projects.
-        Modules, deliverables, defects and audit belong to the organisation that owns them —
+        Modules, deliverables, tickets and audit belong to the organisation that owns them —
         being able to create a thing is not a reason to be able to read inside it.
       </div>
     </div>

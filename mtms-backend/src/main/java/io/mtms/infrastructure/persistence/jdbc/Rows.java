@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.mtms.domain.PermissionKey;
 import io.mtms.domain.model.Audit;
-import io.mtms.domain.model.Defects;
 import io.mtms.domain.model.Discussions;
 import io.mtms.domain.model.Drift;
 import io.mtms.domain.model.Modules;
@@ -273,22 +272,6 @@ final class Rows {
           rs.getString("last_error"));
     };
   }
-
-  static final RowMapper<Defects.Defect> DEFECT =
-      (rs, n) ->
-          new Defects.Defect(
-              Sql.uuid(rs, "id"),
-              Sql.uuid(rs, "project_id"),
-              Sql.uuid(rs, "sub_module_id"),
-              Defects.Phase.fromWire(rs.getString("phase")),
-              rs.getString("ticket_key"),
-              rs.getString("child_req_id"),
-              Defects.Severity.fromWire(rs.getString("severity")),
-              rs.getString("description"),
-              rs.getString("raised_by"),
-              rs.getString("assignee"),
-              Defects.Status.fromWire(rs.getString("status")),
-              Sql.instant(rs, "created_at"));
 
   static final RowMapper<Drift.Deliverable> DRIFT_DELIVERABLE =
       (rs, n) ->

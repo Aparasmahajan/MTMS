@@ -1,6 +1,6 @@
 'use client';
 
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { DeliverableColumn } from '@/lib/shared/domain';
 import { cellPresentation, type CellView } from '@/lib/shared/views';
 
@@ -107,6 +107,7 @@ export function StatusMarker({
   column,
   size = 22,
   onClick,
+  onContextMenu,
   disabled,
   title,
 }: {
@@ -114,6 +115,8 @@ export function StatusMarker({
   column: DeliverableColumn;
   size?: number;
   onClick?: () => void;
+  /** Right-click: pick a status directly (the matrix opens its status menu). */
+  onContextMenu?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
   title?: string;
 }) {
@@ -126,6 +129,7 @@ export function StatusMarker({
       title={title ?? view.title}
       aria-label={title ?? view.title}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       disabled={!interactive}
       style={{
         width: size,
@@ -244,7 +248,7 @@ export function NotConfigured({
           }}
         >
           {canConfigure ? (
-            <a href="/configure" className="btn btn-primary">
+            <a href="/configure?tab=columns" className="btn btn-primary">
               Set up the columns
             </a>
           ) : (

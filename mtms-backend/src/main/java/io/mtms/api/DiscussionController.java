@@ -1,10 +1,10 @@
 package io.mtms.api;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.mtms.application.Actor;
-import io.mtms.application.ServiceException;
 import io.mtms.application.SnapshotService;
 import io.mtms.application.usecase.DiscussionUseCases;
-import io.mtms.domain.model.Scope;
+import io.mtms.application.usecase.TicketUseCases;
 import io.mtms.domain.view.Snapshot;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -31,26 +31,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class DiscussionController {
 
   private final DiscussionUseCases discussions;
+  private final TicketUseCases tickets;
   private final SnapshotService snapshots;
 
-  public DiscussionController(DiscussionUseCases discussions, SnapshotService snapshots) {
+  public DiscussionController(
+      DiscussionUseCases discussions, TicketUseCases tickets, SnapshotService snapshots) {
     this.discussions = discussions;
+    this.tickets = tickets;
     this.snapshots = snapshots;
   }
 
   /**
-   * @param scopeType {@code module}, {@code sub_module} or {@code sub_activity}.
-   * @param body the opening message. Optional, and almost always sent: a topic with no opening
-   *     message is a heading nobody can reply to usefully.
+   * Raises a topic. Every topic is a ticket now, so this is {@code POST /api/v1/tickets} with the
+   * type defaulting to a question; it stays for clients that still post here.
    */
-  public record ThreadRequest(String scopeType, UUID scopeId, @NotBlank String topic, String body) {}
-
   @PostMapping("/threads")
-  public ApiResponse.Success<Snapshot> openThread(
-      @Valid @RequestBody ThreadRequest request, Actor actor) {
-
-    discussions.openThread(
-        actor, scope(request.scopeType()), request.scopeId(), request.topic(), request.body());
+  public ApiResponse.Success<Snapshot> openThread(@RequestBody JsonNode body, Actor actor) {
+    tickets.open(actor, TicketController.openRequest(body, "question"));
     return ApiResponse.ok(snapshots.of(actor));
   }
 
@@ -91,14 +88,5 @@ public class DiscussionController {
 
     discussions.archiveComment(actor, commentId);
     return ApiResponse.ok(snapshots.of(actor));
-  }
-
-  private static Scope scope(String wire) {
-    try {
-      return Scope.fromWire(wire);
-    } catch (IllegalArgumentException e) {
-      throw ServiceException.validation(
-          "A topic attaches to a \"module\", a \"sub_module\" or a \"sub_activity\".");
-    }
   }
 }

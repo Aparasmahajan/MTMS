@@ -1,7 +1,7 @@
 import { hoursLabel, workOf } from '@/lib/shared/schedule';
 import type { Snapshot, SubModuleView } from '@/lib/shared/views';
 
-export type TimelineKind = 'work' | 'step' | 'process' | 'deliverable' | 'change';
+export type TimelineKind = 'work' | 'step' | 'process' | 'deliverable' | 'ticket' | 'change';
 
 export type TimelineItem = {
   key: string;
@@ -25,6 +25,7 @@ export const KIND_LABEL: Record<TimelineKind, string> = {
   step: 'checklist',
   process: 'process',
   deliverable: 'deliverable',
+  ticket: 'ticket',
   change: 'change',
 };
 
@@ -83,7 +84,13 @@ export function timelineItems(snapshot: Snapshot, subModule: SubModuleView): Tim
   for (const entry of snapshot.audit) {
     if (entry.sub_module_id !== subModule.id) continue;
     const kind: TimelineKind =
-      entry.label === 'PROCESS' ? 'process' : entry.scope === 'cell' ? 'deliverable' : 'change';
+      entry.label === 'PROCESS'
+        ? 'process'
+        : entry.label === 'TICKET'
+          ? 'ticket'
+          : entry.scope === 'cell'
+            ? 'deliverable'
+            : 'change';
     list.push({
       key: `a${entry.id}`,
       at: entry.at,

@@ -56,7 +56,7 @@ function mondayOf(date: string): string {
 }
 
 export default function SchedulePage() {
-  const { snapshot } = useTracker();
+  const { snapshot, words } = useTracker();
   const work = workOf(snapshot);
   const me = snapshot.me.user_id;
   const now = today();
@@ -242,7 +242,7 @@ export default function SchedulePage() {
             {visible.length === 0 ? (
               <EmptyRow>
                 {rows.length === 0
-                  ? 'Nobody is assigned to anything yet. Assign people on a module or sub-module, or in Configure → Team & assignments.'
+                  ? `Nobody is assigned to anything yet. Assign people on a ${words.module.lower} or ${words.subModule.lower}, or in Configure → Team & assignments.`
                   : 'Nothing matches these filters.'}
               </EmptyRow>
             ) : null}

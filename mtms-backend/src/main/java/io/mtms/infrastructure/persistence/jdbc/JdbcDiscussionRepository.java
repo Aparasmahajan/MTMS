@@ -108,6 +108,11 @@ public class JdbcDiscussionRepository implements DiscussionRepository {
   }
 
   @Override
+  public void updateTopic(UUID threadId, String topic) {
+    jdbc.update("UPDATE threads SET topic = ? WHERE id = ?", topic, threadId);
+  }
+
+  @Override
   public Optional<Discussions.Comment> comment(UUID commentId) {
     return jdbc
         .query(

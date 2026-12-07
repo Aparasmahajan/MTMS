@@ -1,5 +1,5 @@
 import type { DeliverableColumn } from './domain';
-import { toneOf } from './vocabulary';
+import { isSettled } from './vocabulary';
 import type { DriftRowView, SubModuleView, PromotionGateView } from './views';
 
 /**
@@ -37,7 +37,7 @@ export function promotionGate(
     if (!column) return { present: false, outstanding: 0 };
     const outstanding = subModules.filter((subModule) => {
       const cell = subModule.cells.find((candidate) => candidate.column_key === columnKey);
-      return !cell || toneOf(cell.status) !== 'done';
+      return !cell || !isSettled(cell.status);
     }).length;
     return { present: true, outstanding };
   };

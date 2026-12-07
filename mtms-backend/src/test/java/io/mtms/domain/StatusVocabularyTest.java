@@ -154,4 +154,34 @@ class StatusVocabularyTest {
       assertEquals("prod", StatusVocabulary.nextStatus("prod", List.of()));
     }
   }
+
+  @Nested
+  @DisplayName("not required")
+  class NotRequired {
+
+    @Test
+    @DisplayName("is out of both sides of readiness")
+    void readiness() {
+      assertEquals(100, StatusVocabulary.readiness(List.of("prod", "notrequired")));
+      assertEquals(50, StatusVocabulary.readiness(List.of("prod", "notloaded", "notrequired")));
+      assertEquals(100, StatusVocabulary.readiness(List.of("notrequired", "notrequired")));
+    }
+
+    @Test
+    @DisplayName("rolls up below done and above nothing")
+    void rollUp() {
+      assertEquals("loaded", StatusVocabulary.rollUp(List.of("notrequired", "loaded")));
+      assertEquals("notloaded", StatusVocabulary.rollUp(List.of("notrequired", "notloaded")));
+      assertEquals("notrequired", StatusVocabulary.rollUp(List.of("notrequired", "notrequired")));
+      assertEquals("", StatusVocabulary.rollUp(List.of("notrequired", "")));
+    }
+
+    @Test
+    @DisplayName("is settled, and a real status key")
+    void settled() {
+      assertEquals(StatusVocabulary.Tone.NA, StatusVocabulary.toneOf("notrequired"));
+      org.junit.jupiter.api.Assertions.assertTrue(StatusVocabulary.isSettled("notrequired"));
+      org.junit.jupiter.api.Assertions.assertTrue(StatusVocabulary.isStatusKey("notrequired"));
+    }
+  }
 }

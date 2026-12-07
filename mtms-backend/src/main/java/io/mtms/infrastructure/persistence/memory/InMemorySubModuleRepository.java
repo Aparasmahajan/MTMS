@@ -67,7 +67,6 @@ public class InMemorySubModuleRepository implements SubModuleRepository {
     db.cells.removeIf(c -> c.subModuleId().equals(subModuleId));
     db.links.removeIf(l -> l.subModuleId().equals(subModuleId));
     db.runs.removeIf(r -> r.subModuleId().equals(subModuleId));
-    db.defects.removeIf(d -> d.subModuleId().equals(subModuleId));
   }
 
   // --- Sub-activities ---------------------------------------------------------

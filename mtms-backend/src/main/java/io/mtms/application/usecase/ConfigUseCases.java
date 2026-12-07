@@ -36,6 +36,12 @@ public class ConfigUseCases {
     actor.require(PermissionKey.PROJECT_CONFIG);
     UUID projectId = actor.projectId();
 
+    // Checked here rather than left to the column widths: a key over 40 characters used to reach
+    // the database and come back as "something went wrong" instead of saying what to change.
+    key = requireColumnKey(key, MAX_KEY);
+    label = requireText(label, "A column needs a label.", 12);
+    full = requireText(full, "A column needs a name.", 200);
+
     if (projects.column(projectId, key).isPresent()) {
       throw ServiceException.conflict("This project already has a column called " + key + ".");
     }
@@ -87,6 +93,8 @@ public class ConfigUseCases {
 
     String key = requireKey(groupKey);
     String label = requireText(groupLabel, "A header needs a label.", 12);
+    // Each environment's column is named "<full> — <environment>", into the same 200 characters.
+    full = requireText(full, "A deliverable needs a name.", 150);
     validateAllowed(allowed);
 
     List<Projects.Environment> environments = projects.config(projectId).environments();
@@ -169,19 +177,30 @@ public class ConfigUseCases {
                         project.createdAt())));
   }
 
+  /** A column key is stored in every cell row; the database holds 40 characters of it. */
+  public static final int MAX_KEY = 40;
+
+  /** A per-environment deliverable's key, short enough to take "_preprod" and still fit. */
+  public static final int MAX_GROUP_KEY = 24;
+
   private static String requireKey(String value) {
+    return requireColumnKey(value, MAX_GROUP_KEY);
+  }
+
+  private static String requireColumnKey(String value, int max) {
     String key = value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
     if (key.isEmpty()) {
       throw ServiceException.validation("A deliverable needs a key.");
     }
     if (!key.matches("[a-z0-9_]+")) {
       throw ServiceException.validation(
-          "A key is lowercase letters, digits and underscores — it becomes part of every column"
-              + " name under this header.");
+          "A key is lowercase letters, digits and underscores — it is stored with every cell of"
+              + " the column.");
     }
-    if (key.length() > 24) {
+    if (key.length() > max) {
       throw ServiceException.validation(
-          "That key is too long once an environment name is appended to it.");
+          "The key “" + key + "” is longer than the " + max + " characters it can be. Use a"
+              + " shorter name.");
     }
     return key;
   }
@@ -215,6 +234,12 @@ public class ConfigUseCases {
 
     if (allowed != null) {
       validateAllowed(allowed);
+    }
+    if (label != null) {
+      label = requireText(label, "A column needs a label.", 12);
+    }
+    if (full != null) {
+      full = requireText(full, "A column needs a name.", 200);
     }
 
     projects.updateColumn(

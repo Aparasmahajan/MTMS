@@ -10,6 +10,7 @@ import { useTracker } from './TrackerProvider';
 import { InboxMenu } from './InboxMenu';
 import { ErrorBanner, Notice } from './primitives';
 import { urgencyOf } from '@/lib/shared/schedule';
+import { isOverdue, todayIso } from '@/lib/shared/tickets';
 
 /**
  * A single sticky header that wraps to a second line when the tabs do not fit.
@@ -23,29 +24,32 @@ import { urgencyOf } from '@/lib/shared/schedule';
 function tabsFor(
   snapshot: Snapshot,
 ): { label: string; href: string; match: string; badge?: number }[] {
-  const firstSubModule = snapshot.sub_modules[0];
   // Overdue only: a count of everything open would never be zero and stop being read.
   const overdue = (snapshot.my_work ?? []).filter(
     (item) => urgencyOf(item) === 'overdue',
   ).length;
+  // Overdue tickets that are the reader's own — assigned to them — for the same reason.
+  const today = todayIso();
+  const ticketBadge = (snapshot.tickets ?? []).filter(
+    (ticket) => ticket.assignee_id === snapshot.me.user_id && isOverdue(ticket, today),
+  ).length;
   return [
-    { label: 'Dashboard', href: '/', match: '/' },
+    { label: 'Overview', href: '/', match: '/' },
     { label: 'My work', href: '/my-work', match: '/my-work', badge: overdue },
-    { label: 'Schedule', href: '/schedule', match: '/schedule' },
-    { label: 'Defects', href: '/defects', match: '/defects' },
     { label: 'Matrix', href: '/matrix', match: '/matrix' },
     { label: 'Pipeline', href: '/pipeline', match: '/pipeline' },
-    {
-      label: 'Sub-module',
-      href: firstSubModule ? `/sub-modules/${firstSubModule.id}` : '/matrix',
-      match: '/sub-modules',
-    },
-    { label: 'Library', href: '/library', match: '/library' },
-    { label: 'Access', href: '/access', match: '/access' },
+    { label: 'Schedule', href: '/schedule', match: '/schedule' },
+    { label: 'Tickets', href: '/tickets', match: '/tickets', badge: ticketBadge },
     { label: 'Drift', href: '/drift', match: '/drift' },
-    { label: 'Configure', href: '/configure', match: '/configure' },
   ];
 }
+
+/** Setting the project up and seeing who did what: out of the row everybody uses every day. */
+const ADMIN_LINKS = [
+  { label: 'Configure', href: '/configure', note: 'columns, stages, workflow, wording' },
+  { label: 'Access', href: '/access', note: 'people, teams and permissions' },
+  { label: 'Audit', href: '/audit', note: 'every change, who and when' },
+];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { snapshot, pending, error, clearError, notice, setNotice, apply, can, signOut } =
@@ -56,6 +60,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const switcherRoot = useRef<HTMLDivElement>(null);
   const closeSwitcher = useCallback(() => setSwitcherOpen(false), []);
   useDismiss(switcherRoot, switcherOpen, closeSwitcher);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const adminRoot = useRef<HTMLDivElement>(null);
+  const closeAdmin = useCallback(() => setAdminOpen(false), []);
+  useDismiss(adminRoot, adminOpen, closeAdmin);
+  const adminActive = ADMIN_LINKS.some((link) => pathname.startsWith(link.href));
 
   const tabs = tabsFor(snapshot);
   const isActive = (match: string) =>
@@ -305,6 +314,80 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             );
           })}
+          <div ref={adminRoot} style={{ position: 'relative', flex: 'none' }}>
+            <button
+              type="button"
+              className="hoverable"
+              aria-haspopup="menu"
+              aria-expanded={adminOpen}
+              onClick={() => setAdminOpen((open) => !open)}
+              style={{
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                height: 57,
+                padding: '0 var(--space-3)',
+                border: 0,
+                background: 'transparent',
+                cursor: 'pointer',
+                fontFamily: 'var(--font-heading)',
+                fontSize: 15,
+                letterSpacing: '.03em',
+                textTransform: 'uppercase',
+                color: adminActive ? 'var(--color-text)' : 'var(--color-neutral-700)',
+              }}
+            >
+              Admin <span aria-hidden style={{ fontSize: 10 }}>▾</span>
+              {adminActive ? (
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: -1,
+                    height: 2,
+                    background: 'var(--color-accent)',
+                  }}
+                />
+              ) : null}
+            </button>
+            {adminOpen ? (
+              <div
+                role="menu"
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  zIndex: 40,
+                  minWidth: 260,
+                  background: 'var(--color-surface)',
+                  border: '1px solid var(--color-divider)',
+                  boxShadow: 'var(--shadow-md)',
+                }}
+              >
+                {ADMIN_LINKS.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    role="menuitem"
+                    className="hoverable"
+                    onClick={() => setAdminOpen(false)}
+                    style={{
+                      display: 'block',
+                      padding: 'var(--space-2) var(--space-3)',
+                      borderBottom: '1px solid var(--color-divider)',
+                      color: 'inherit',
+                      fontWeight: pathname.startsWith(link.href) ? 600 : 400,
+                    }}
+                  >
+                    <div style={{ fontSize: 13 }}>{link.label}</div>
+                    <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>{link.note}</div>
+                  </Link>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </nav>
 
         <div

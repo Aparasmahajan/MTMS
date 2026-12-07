@@ -504,7 +504,7 @@ function Checklists() {
  *     get the button.
  */
 function ChecklistEditor({ list, moduleName }: { list: StepListView; moduleName: string | null }) {
-  const { snapshot, apply, setNotice, can, reasonFor } = useTracker();
+  const { snapshot, apply, setNotice, can, reasonFor, words } = useTracker();
   // Gate, don't hide. Every control here changes project configuration; for somebody without
   // project.config they used to render live and answer a click with a server error.
   const canConfig = can('project.config');
@@ -569,12 +569,12 @@ function ChecklistEditor({ list, moduleName }: { list: StepListView; moduleName:
             disabled={!canConfig}
             title={
               denied ??
-              `Copy this checklist onto every other ${moduleName} sub-module that does not already have one by this name`
+              `Copy this checklist onto every other ${moduleName} ${words.subModule.lower} that does not already have one by this name`
             }
             onClick={async () => {
               if (
                 !window.confirm(
-                  `Apply "${list.name}" to every other sub-module on ${moduleName}?` +
+                  `Apply "${list.name}" to every other ${words.subModule.lower} on ${moduleName}?` +
                     ' Each gets its own copy, so ticking one does not tick the rest.' +
                     ' Anything that already has a checklist by this name is skipped,' +
                     ' and nothing is replaced.',
@@ -588,8 +588,8 @@ function ChecklistEditor({ list, moduleName }: { list: StepListView; moduleName:
               if (meta) {
                 setNotice(
                   meta.applied === 0
-                    ? `Nothing to do — every other sub-module on ${moduleName} already has a checklist called "${list.name}".`
-                    : `Applied "${list.name}" to ${meta.applied} sub-module${meta.applied === 1 ? '' : 's'} on ${moduleName}.`,
+                    ? `Nothing to do — every other ${words.subModule.lower} on ${moduleName} already has a checklist called "${list.name}".`
+                    : `Applied "${list.name}" to ${meta.applied} ${meta.applied === 1 ? words.subModule.lower : words.subModule.lowerMany} on ${moduleName}.`,
                 );
               }
             }}

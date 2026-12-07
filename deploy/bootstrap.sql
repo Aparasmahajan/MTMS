@@ -128,9 +128,7 @@ VALUES (
     'prod.confirm',
     'fni.date',
     'fni.signoff',
-    'defect.create',
-    'defect.transition',
-    'defect.assign',
+    'ticket.manage',
     'admin.users.manage',
     'admin.roles.manage',
     'admin.audit.view'
@@ -187,6 +185,13 @@ VALUES (
   0,
   CURRENT_TIMESTAMP(6)
 );
+
+-- The ticket stages every project starts with. Rename or add to them on the Configure screen.
+INSERT INTO ticket_stages (id, project_id, label, category, order_index, created_at)
+VALUES (UUID(), @project_id, 'Open',        'open',   0, CURRENT_TIMESTAMP(6)),
+       (UUID(), @project_id, 'In progress', 'active', 1, CURRENT_TIMESTAMP(6)),
+       (UUID(), @project_id, 'Resolved',    'closed', 2, CURRENT_TIMESTAMP(6)),
+       (UUID(), @project_id, 'Won''t fix',  'closed', 3, CURRENT_TIMESTAMP(6));
 
 COMMIT;
 

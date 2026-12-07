@@ -2,18 +2,21 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { notFound, useParams } from 'next/navigation';
+import { notFound, useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, SectionHeading } from '@/components/primitives';
+import { SearchSelect } from '@/components/SearchSelect';
 import { DeliverablesEditor } from '@/components/DeliverablesEditor';
 import { ProcessPanel } from '@/components/process/ProcessPanel';
-import { DiscussionPanel } from '@/components/DiscussionPanel';
+import { TicketsPanel } from '@/components/tickets/TicketsPanel';
 import { TeamPanel } from '@/components/TeamPanel';
 import { LogWorkForm } from '@/components/work/LogWorkForm';
 import { Timeline } from '@/components/work/Timeline';
 import { loggableSubModules } from '@/components/work/loggable';
 import { StepChecklist } from '@/components/StepChecklist';
+import { SubModuleTabs, subModuleTabOf, type SubModuleTab } from './SubModuleTabs';
 import { send } from '@/lib/client/api';
+import { pipelinePosition } from '@/lib/shared/process';
 import { assigneeLine } from '@/lib/shared/schedule';
 import { toneOf, TONE_STYLE } from '@/lib/shared/vocabulary';
 import { formatStamp, type SubModuleView, type Snapshot } from '@/lib/shared/views';
@@ -54,7 +57,8 @@ function blockersFor(subModule: SubModuleView): string[] {
 
 export function SubModuleScreen() {
   const { id } = useParams<{ id: string }>();
-  const { snapshot, apply, can, reasonFor, setNotice, words } = useTracker();
+  const { snapshot, apply, can, reasonFor, setNotice, words, subModuleHref } = useTracker();
+  const router = useRouter();
   const subModule = snapshot.sub_modules.find((candidate) => candidate.id === id);
 
   const [linkType, setLinkType] = useState(snapshot.config.link_types[0] ?? 'RITM');
@@ -64,11 +68,27 @@ export function SubModuleScreen() {
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [teamOpen, setTeamOpen] = useState<string | null>(null);
+  // The open section lives in the URL, so a link can point at a sub-module's tickets or process.
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const tab = subModuleTabOf(searchParams.get('tab'));
 
   if (!subModule) notFound();
 
+  function chooseTab(next: SubModuleTab) {
+    router.replace(next === 'deliverables' ? pathname : `${pathname}?tab=${next}`, { scroll: false });
+  }
+
   const { stages, link_types: linkTypes, module_names: moduleNames } = snapshot.config;
-  const stage = stages[subModule.stage_index];
+  // Where it stands: the process stage it has reached when the project has process stages (the
+  // same placement as the Pipeline), otherwise the readiness bucket.
+  const processSteps = subModule.process ?? [];
+  const position = processSteps.length ? pipelinePosition(processSteps) : null;
+  const stageLabel = position
+    ? position.step
+      ? `at ${position.step.name}`
+      : 'every process stage finished'
+    : stages[subModule.stage_index]?.label;
   const blockers = blockersFor(subModule);
   const canSignOff = can('fni.signoff');
   const canSetDate = can('fni.date');
@@ -78,6 +98,18 @@ export function SubModuleScreen() {
   const logOptions = loggableSubModules(snapshot, can('assignment.manage')).filter(
     (option) => option.id === subModule.id,
   );
+
+  const openTickets = snapshot.tickets.filter(
+    (ticket) => ticket.sub_module_id === subModule.id && ticket.stage_category !== 'closed',
+  ).length;
+  const processDone = processSteps.filter((step) => step.status === 'done' || step.status === 'skipped').length;
+  const tabCounts: Partial<Record<SubModuleTab, string>> = {
+    deliverables: `${subModule.readiness}%`,
+    process: processSteps.length ? `${processDone}/${processSteps.length}` : undefined,
+    team: peopleOn(subModule.owners) ? String(peopleOn(subModule.owners)) : undefined,
+    tickets: openTickets ? String(openTickets) : undefined,
+    links: subModule.links.length ? String(subModule.links.length) : undefined,
+  };
 
   const gateOpen = blockers.length === 0;
   const signOffDisabled = !canSignOff || (!subModule.closed && !gateOpen);
@@ -103,7 +135,7 @@ export function SubModuleScreen() {
       ok: !blockers.includes('FNI final submission is not complete'),
     },
     {
-      label: 'PM marks FNI done — closes the sub-module and its sub-activities',
+      label: `PM marks FNI done — closes the ${words.subModule.lower} and its ${words.subActivity.lowerMany}`,
       by: subModule.closed
         ? `${subModule.closed_by ?? 'PM'}, closed`
         : 'waiting on the PM',
@@ -113,7 +145,17 @@ export function SubModuleScreen() {
 
   return (
     <div className="page page-narrow">
-      <div style={{ fontSize: 13, color: 'var(--color-neutral-600)', marginBottom: 'var(--space-2)' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 'var(--space-3)',
+          flexWrap: 'wrap',
+          marginBottom: 'var(--space-2)',
+        }}
+      >
+      <div style={{ fontSize: 13, color: 'var(--color-neutral-600)' }}>
         <Link href="/matrix" style={{ color: 'inherit' }}>
           {snapshot.project.key}
         </Link>{' '}
@@ -156,6 +198,22 @@ export function SubModuleScreen() {
             </option>
           ))}
         </select>
+      </div>
+      {/* Jump to any other sub-module without going back through the matrix. */}
+      <SearchSelect
+        ariaLabel={`Find a ${words.subModule.lower}`}
+        placeholder={`Find a ${words.subModule.lower}…`}
+        style={{ width: 320, maxWidth: '100%' }}
+        value=""
+        options={snapshot.sub_modules.map((row) => ({
+          value: row.id,
+          label: row.name,
+          hint: `${row.module_name}${row.closed ? ' · closed' : ''}`,
+        }))}
+        onChange={(next) => {
+          if (next !== subModule.id) router.push(subModuleHref(next));
+        }}
+      />
       </div>
 
       <div
@@ -237,7 +295,7 @@ export function SubModuleScreen() {
             <span className="tag tag-accent">{subModule.module_name}</span>
             <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
               {subModule.readiness}% of counted deliverables in prod
-              {stage ? ` · ${stage.label}` : ''}
+              {stageLabel ? ` · ${stageLabel}` : ''}
             </span>
             <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
               target {subModule.fni_target_date ?? 'not set'}
@@ -275,167 +333,359 @@ export function SubModuleScreen() {
         </div>
       </div>
 
-      <div
-        className="split"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1.1fr 1fr',
-          gap: 'var(--space-8)',
-          alignItems: 'start',
-        }}
-      >
-        <div>
-          <SectionHeading first>Handover &amp; closure</SectionHeading>
-          <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
-            {handover.map((step) => {
-              const tone = step.ok ? TONE_STYLE.done : TONE_STYLE.none;
-              return (
+      <SubModuleTabs tab={tab} counts={tabCounts} onChange={chooseTab} />
+
+      {tab === 'deliverables' ? (
+        <div
+          className="split"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1.1fr 1fr',
+            gap: 'var(--space-8)',
+            alignItems: 'start',
+          }}
+        >
+          <div>
+            <DeliverablesEditor subModule={subModule} />
+          </div>
+          <div>
+            <SectionHeading first>Handover &amp; closure</SectionHeading>
+            <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
+              {handover.map((step) => {
+                const tone = step.ok ? TONE_STYLE.done : TONE_STYLE.none;
+                return (
+                  <div
+                    key={step.label}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-3) 0',
+                      borderBottom: '1px solid var(--color-divider)',
+                    }}
+                  >
+                    <span
+                      aria-hidden
+                      style={{
+                        width: 20,
+                        height: 20,
+                        flex: 'none',
+                        marginTop: 2,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 11,
+                        background: tone.bg,
+                        color: tone.fg,
+                        border: `1px solid ${tone.border}`,
+                      }}
+                    >
+                      {step.ok ? '●' : '○'}
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13 }}>{step.label}</div>
+                      <div style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>{step.by}</div>
+                    </div>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-heading)',
+                        fontSize: 13,
+                        letterSpacing: '.07em',
+                        textTransform: 'uppercase',
+                        color: 'var(--color-neutral-700)',
+                        flex: 'none',
+                      }}
+                    >
+                      {step.ok ? 'done' : 'pending'}
+                    </span>
+                  </div>
+                );
+              })}
+
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 'var(--space-2)',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  paddingTop: 'var(--space-4)',
+                }}
+              >
+                <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>FNI target date</span>
+                <input
+                  className="input"
+                  type="date"
+                  style={{ width: 170 }}
+                  value={subModule.fni_target_date ?? ''}
+                  disabled={!canSetDate}
+                  title={canSetDate ? undefined : reasonFor('fni.date')}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    void apply(null, () =>
+                      send<Snapshot>(`/api/v1/sub-modules/${subModule.id}`, 'PATCH', {
+                        fni_target_date: value || null,
+                      }),
+                    );
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={signOffDisabled}
+                  title={signOffReason || undefined}
+                  onClick={() =>
+                    void apply(null, () =>
+                      send<Snapshot>(`/api/v1/sub-modules/${subModule.id}/fni`, 'POST', {
+                        close: !subModule.closed,
+                      }),
+                    )
+                  }
+                >
+                  {subModule.closed ? 'Reopen activity' : 'Mark FNI done'}
+                </button>
+              </div>
+
+              {signOffReason ? (
                 <div
-                  key={step.label}
                   style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 'var(--space-3)',
-                    padding: 'var(--space-3) 0',
-                    borderBottom: '1px solid var(--color-divider)',
+                    marginTop: 'var(--space-3)',
+                    fontSize: 12,
+                    color: 'var(--color-neutral-700)',
+                    textWrap: 'pretty',
                   }}
                 >
-                  <span
-                    aria-hidden
+                  {signOffReason}
+                </div>
+              ) : null}
+
+              {subModule.closed ? (
+                <div
+                  style={{
+                    marginTop: 'var(--space-4)',
+                    padding: 'var(--space-3) var(--space-4)',
+                    background: 'var(--color-accent)',
+                    color: 'var(--color-bg)',
+                    fontFamily: 'var(--font-heading)',
+                    fontSize: 15,
+                    letterSpacing: '.05em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Closed — prod FNI signed off, our part is complete
+                </div>
+              ) : null}
+            </Blueprint>
+
+            <SectionHeading first>{words.subActivity.many}</SectionHeading>
+            <div className="bordered">
+              {subModule.sub_activities.map((subActivity) => {
+                const editing = renaming?.id === subActivity.id;
+                return (
+                  <div key={subActivity.id} style={{ borderBottom: '1px solid var(--color-divider)' }}>
+                  <div
                     style={{
-                      width: 20,
-                      height: 20,
-                      flex: 'none',
-                      marginTop: 2,
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 11,
-                      background: tone.bg,
-                      color: tone.fg,
-                      border: `1px solid ${tone.border}`,
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-3) var(--space-4)',
                     }}
                   >
-                    {step.ok ? '●' : '○'}
-                  </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13 }}>{step.label}</div>
-                    <div style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>{step.by}</div>
-                  </div>
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-heading)',
-                      fontSize: 13,
-                      letterSpacing: '.07em',
-                      textTransform: 'uppercase',
-                      color: 'var(--color-neutral-700)',
-                      flex: 'none',
-                    }}
-                  >
-                    {step.ok ? 'done' : 'pending'}
-                  </span>
-                </div>
-              );
-            })}
+                    {editing ? (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const value = renaming.value.trim();
+                          if (!value || value === subActivity.name) {
+                            setRenaming(null);
+                            return;
+                          }
+                          void apply(null, () =>
+                            send<Snapshot>(
+                              `/api/v1/sub-modules/${subModule.id}/sub-activities/${subActivity.id}`,
+                              'PATCH',
+                              { name: value },
+                            ),
+                            // Closed only on success. On a failure the editor stays open with what
+                            // was typed, beside the error, rather than discarding it.
+                          ).then((saved) => {
+                            if (saved) setRenaming(null);
+                          });
+                        }}
+                        style={{ flex: 1, display: 'flex', gap: 'var(--space-2)' }}
+                      >
+                        <input
+                          className="input"
+                          autoFocus
+                          style={{ flex: 1 }}
+                          value={renaming.value}
+                          onChange={(event) => setRenaming({ id: subActivity.id, value: event.target.value })}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') setRenaming(null);
+                          }}
+                          aria-label={`Rename ${subActivity.name}`}
+                        />
+                        <button type="submit" className="btn btn-secondary">
+                          Save
+                        </button>
+                      </form>
+                    ) : (
+                      <span style={{ flex: 1, fontSize: 13 }}>{subActivity.name}</span>
+                    )}
 
+                    {editing ? null : (
+                      <>
+                        <span className="bar" style={{ width: 110, flex: 'none', height: 6 }} aria-hidden>
+                          <span style={{ width: `${subActivity.readiness}%` }} />
+                        </span>
+                        <span
+                          className="tabular"
+                          style={{
+                            width: 38,
+                            flex: 'none',
+                            textAlign: 'right',
+                            fontFamily: 'var(--font-heading)',
+                            fontSize: 15,
+                          }}
+                        >
+                          {subActivity.readiness}
+                        </span>
+                        <div style={{ display: 'flex', gap: 'var(--space-2)', flex: 'none' }}>
+                          <button
+                            type="button"
+                            aria-expanded={teamOpen === subActivity.id}
+                            title={`People and dates on ${subActivity.name}`}
+                            onClick={() => setTeamOpen(teamOpen === subActivity.id ? null : subActivity.id)}
+                            style={subActivityActionStyle(true)}
+                          >
+                            team{peopleOn(subActivity.owners) ? ` (${peopleOn(subActivity.owners)})` : ''} &amp; dates
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canEdit}
+                            title={canEdit ? undefined : reasonFor('module.edit')}
+                            onClick={() => setRenaming({ id: subActivity.id, value: subActivity.name })}
+                            style={subActivityActionStyle(canEdit)}
+                          >
+                            rename
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canEdit}
+                            title={
+                              canEdit
+                                ? subModule.sub_activities.length === 1
+                                  ? 'Removing the last sub-activity gives the module its own row back, keeping what it currently shows'
+                                  : `Remove ${subActivity.name} and its deliverable row`
+                                : reasonFor('module.edit')
+                            }
+                            onClick={() => {
+                              // Its whole row of deliverables goes with it. The last one is the
+                              // exception — the module keeps what it shows — and the question says so.
+                              const question =
+                                subModule.sub_activities.length === 1
+                                  ? `Remove ${subActivity.name}?\n\nIt is the last one, so the ${words.subModule.lower} gets its own row back, keeping what it currently shows.`
+                                  : `Remove ${subActivity.name}?\n\nIts row of deliverables, and every status recorded on it, is deleted with it.`;
+                              if (!window.confirm(question)) return;
+                              void apply(null, () =>
+                                send<Snapshot>(
+                                  `/api/v1/sub-modules/${subModule.id}/sub-activities/${subActivity.id}`,
+                                  'DELETE',
+                                ),
+                              );
+                            }}
+                            style={subActivityActionStyle(canEdit)}
+                          >
+                            remove
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  {teamOpen === subActivity.id ? (
+                    <div style={{ padding: '0 var(--space-4) var(--space-3)' }}>
+                      <TeamPanel scopeType="sub_activity" scopeId={subActivity.id} groups={subActivity.owners} compact />
+                    </div>
+                  ) : null}
+                  </div>
+                );
+              })}
+              {subModule.sub_activities.length === 0 ? (
+                <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 13, color: 'var(--color-neutral-600)' }}>
+                  None.
+                </div>
+              ) : null}
+
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!newSubActivity.trim()) return;
+                  void apply(null, () =>
+                    send<Snapshot>(`/api/v1/sub-modules/${subModule.id}/sub-activities`, 'POST', {
+                      name: newSubActivity.trim(),
+                    }),
+                  ).then((result) => {
+                    if (result) setNewSubActivity('');
+                  });
+                }}
+                style={{
+                  display: 'flex',
+                  gap: 'var(--space-2)',
+                  padding: 'var(--space-3) var(--space-4)',
+                  alignItems: 'center',
+                }}
+              >
+                <input
+                  className="input"
+                  style={{ flex: 1 }}
+                  value={newSubActivity}
+                  onChange={(event) => setNewSubActivity(event.target.value)}
+                  placeholder={`New ${words.subActivity.lower}, e.g. Deletion`}
+                  aria-label={`New ${words.subActivity.lower} name`}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-secondary"
+                  disabled={!canEdit || subModule.closed}
+                  title={
+                    canEdit
+                      ? subModule.closed
+                        ? `This ${words.subModule.lower} is closed. Reopen it before changing its ${words.subActivity.lowerMany}.`
+                        : undefined
+                      : reasonFor('module.edit')
+                  }
+                >
+                  Add
+                </button>
+              </form>
+            </div>
             <div
               style={{
-                display: 'flex',
-                gap: 'var(--space-2)',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                paddingTop: 'var(--space-4)',
+                marginTop: 'var(--space-2)',
+                fontSize: 12,
+                color: 'var(--color-neutral-600)',
+                lineHeight: 1.4,
+                textWrap: 'pretty',
               }}
             >
-              <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>FNI target date</span>
-              <input
-                className="input"
-                type="date"
-                style={{ width: 170 }}
-                value={subModule.fni_target_date ?? ''}
-                disabled={!canSetDate}
-                title={canSetDate ? undefined : reasonFor('fni.date')}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  void apply(null, () =>
-                    send<Snapshot>(`/api/v1/sub-modules/${subModule.id}`, 'PATCH', {
-                      fni_target_date: value || null,
-                    }),
-                  );
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={signOffDisabled}
-                title={signOffReason || undefined}
-                onClick={() =>
-                  void apply(null, () =>
-                    send<Snapshot>(`/api/v1/sub-modules/${subModule.id}/fni`, 'POST', {
-                      close: !subModule.closed,
-                    }),
-                  )
-                }
-              >
-                {subModule.closed ? 'Reopen activity' : 'Mark FNI done'}
-              </button>
+              {subModule.sub_activities.length
+                ? 'Each deliverable is a roll-up: it only counts as done when every sub-activity is done. Open a row under Deliverables to change each sub-activity, and use “team & dates” to assign people and due dates per sub-activity.'
+                : 'This module has no sub-activities — its deliverable row is tracked directly. Adding the first one turns that row into a roll-up and carries the deliverables it already holds onto that sub-activity.'}
             </div>
 
-            {signOffReason ? (
-              <div
-                style={{
-                  marginTop: 'var(--space-3)',
-                  fontSize: 12,
-                  color: 'var(--color-neutral-700)',
-                  textWrap: 'pretty',
-                }}
-              >
-                {signOffReason}
-              </div>
-            ) : null}
+          </div>
+        </div>
+      ) : null}
 
-            {subModule.closed ? (
-              <div
-                style={{
-                  marginTop: 'var(--space-4)',
-                  padding: 'var(--space-3) var(--space-4)',
-                  background: 'var(--color-accent)',
-                  color: 'var(--color-bg)',
-                  fontFamily: 'var(--font-heading)',
-                  fontSize: 15,
-                  letterSpacing: '.05em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                Closed — prod FNI signed off, our part is complete
-              </div>
-            ) : null}
-          </Blueprint>
+      {tab === 'process' ? <ProcessPanel subModule={subModule} /> : null}
 
-          {/*
-            Owners first, then the checklist, then the deliverables. That is the order the
-            questions get asked in: who is on this, what does the process say has to happen,
-            and what is actually loaded.
-          */}
-          <TeamPanel
-            scopeType="sub_module"
-            scopeId={subModule.id}
-            groups={subModule.owners}
-          />
-
-          <ProcessPanel subModule={subModule} />
-
-          {/*
-            Steps sit above the deliverables, not inside them. The matrix answers "is it
-            loaded"; the checklist answers "did the process happen" — two different questions
-            that the same team asks in that order.
-          */}
+      {tab === 'checklist' ? (
+        <>
           <StepChecklist
             lists={subModule.step_lists}
             heading="Checklist"
             emptyNote={
               can('project.config')
-                ? `No checklist on this ${words.subModule.lower} yet. Build one on the Configure screen — write each step once, then attach a named list of them here.`
+                ? `No checklist on this ${words.subModule.lower} yet. Build one on Configure → Checklists — write each step once, then attach a named list of them here.`
                 : `No checklist on this ${words.subModule.lower} yet. A project admin sets these up.`
             }
           />
@@ -452,19 +702,46 @@ export function SubModuleScreen() {
             />
           ))}
 
-          <DeliverablesEditor subModule={subModule} />
-        </div>
+        </>
+      ) : null}
 
-        <div>
-          <DiscussionPanel
+      {tab === 'team' ? (
+        <>
+          <TeamPanel
             scopeType="sub_module"
             scopeId={subModule.id}
-            threads={subModule.threads}
+            groups={subModule.owners}
           />
 
+        </>
+      ) : null}
+
+      {tab === 'tickets' ? (
+        <>
+          <TicketsPanel
+            scopeType="sub_module"
+            scopeId={subModule.id}
+            threads={snapshot.tickets.filter((ticket) => ticket.sub_module_id === subModule.id)}
+            boardHref={`/tickets?sub_module=${subModule.id}`}
+          />
+
+        </>
+      ) : null}
+
+      {tab === 'timeline' ? (
+        <div
+          className="split"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1.1fr 1fr',
+            gap: 'var(--space-8)',
+            alignItems: 'start',
+          }}
+        >
+          <div>
           {logOptions.length > 0 ? (
             <>
-              <SectionHeading>Log work</SectionHeading>
+              <SectionHeading first>Log work</SectionHeading>
               <Blueprint>
                 <LogWorkForm options={logOptions} defaultSubModuleId={subModule.id} compact />
               </Blueprint>
@@ -473,7 +750,9 @@ export function SubModuleScreen() {
 
           <Timeline subModule={subModule} />
 
-          <SectionHeading>
+          </div>
+          <div>
+          <SectionHeading first>
             Last execution ·{' '}
             {subModule.last_run ? `CHILD_REQ_ID ${subModule.last_run.child_req_id}` : 'no execution recorded'}
           </SectionHeading>
@@ -558,247 +837,13 @@ export function SubModuleScreen() {
             ) : null}
           </div>
 
-          <SectionHeading>{words.subActivity.many}</SectionHeading>
-          <div className="bordered">
-            {subModule.sub_activities.map((subActivity) => {
-              const editing = renaming?.id === subActivity.id;
-              return (
-                <div key={subActivity.id} style={{ borderBottom: '1px solid var(--color-divider)' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-3)',
-                    padding: 'var(--space-3) var(--space-4)',
-                  }}
-                >
-                  {editing ? (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const value = renaming.value.trim();
-                        if (!value || value === subActivity.name) {
-                          setRenaming(null);
-                          return;
-                        }
-                        void apply(null, () =>
-                          send<Snapshot>(
-                            `/api/v1/sub-modules/${subModule.id}/sub-activities/${subActivity.id}`,
-                            'PATCH',
-                            { name: value },
-                          ),
-                          // Closed only on success. On a failure the editor stays open with what
-                          // was typed, beside the error, rather than discarding it.
-                        ).then((saved) => {
-                          if (saved) setRenaming(null);
-                        });
-                      }}
-                      style={{ flex: 1, display: 'flex', gap: 'var(--space-2)' }}
-                    >
-                      <input
-                        className="input"
-                        autoFocus
-                        style={{ flex: 1 }}
-                        value={renaming.value}
-                        onChange={(event) => setRenaming({ id: subActivity.id, value: event.target.value })}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Escape') setRenaming(null);
-                        }}
-                        aria-label={`Rename ${subActivity.name}`}
-                      />
-                      <button type="submit" className="btn btn-secondary">
-                        Save
-                      </button>
-                    </form>
-                  ) : (
-                    <span style={{ flex: 1, fontSize: 13 }}>{subActivity.name}</span>
-                  )}
-
-                  {editing ? null : (
-                    <>
-                      <span className="bar" style={{ width: 110, flex: 'none', height: 6 }} aria-hidden>
-                        <span style={{ width: `${subActivity.readiness}%` }} />
-                      </span>
-                      <span
-                        className="tabular"
-                        style={{
-                          width: 38,
-                          flex: 'none',
-                          textAlign: 'right',
-                          fontFamily: 'var(--font-heading)',
-                          fontSize: 15,
-                        }}
-                      >
-                        {subActivity.readiness}
-                      </span>
-                      <div style={{ display: 'flex', gap: 'var(--space-2)', flex: 'none' }}>
-                        <button
-                          type="button"
-                          aria-expanded={teamOpen === subActivity.id}
-                          title={`People and dates on ${subActivity.name}`}
-                          onClick={() => setTeamOpen(teamOpen === subActivity.id ? null : subActivity.id)}
-                          style={subActivityActionStyle(true)}
-                        >
-                          team{peopleOn(subActivity.owners) ? ` (${peopleOn(subActivity.owners)})` : ''} &amp; dates
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!canEdit}
-                          title={canEdit ? undefined : reasonFor('module.edit')}
-                          onClick={() => setRenaming({ id: subActivity.id, value: subActivity.name })}
-                          style={subActivityActionStyle(canEdit)}
-                        >
-                          rename
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!canEdit}
-                          title={
-                            canEdit
-                              ? subModule.sub_activities.length === 1
-                                ? 'Removing the last sub-activity gives the module its own row back, keeping what it currently shows'
-                                : `Remove ${subActivity.name} and its deliverable row`
-                              : reasonFor('module.edit')
-                          }
-                          onClick={() => {
-                            // Its whole row of deliverables goes with it. The last one is the
-                            // exception — the module keeps what it shows — and the question says so.
-                            const question =
-                              subModule.sub_activities.length === 1
-                                ? `Remove ${subActivity.name}?\n\nIt is the last one, so the ${words.subModule.lower} gets its own row back, keeping what it currently shows.`
-                                : `Remove ${subActivity.name}?\n\nIts row of deliverables, and every status recorded on it, is deleted with it.`;
-                            if (!window.confirm(question)) return;
-                            void apply(null, () =>
-                              send<Snapshot>(
-                                `/api/v1/sub-modules/${subModule.id}/sub-activities/${subActivity.id}`,
-                                'DELETE',
-                              ),
-                            );
-                          }}
-                          style={subActivityActionStyle(canEdit)}
-                        >
-                          remove
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-                {teamOpen === subActivity.id ? (
-                  <div style={{ padding: '0 var(--space-4) var(--space-3)' }}>
-                    <TeamPanel scopeType="sub_activity" scopeId={subActivity.id} groups={subActivity.owners} compact />
-                  </div>
-                ) : null}
-                </div>
-              );
-            })}
-            {subModule.sub_activities.length === 0 ? (
-              <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 13, color: 'var(--color-neutral-600)' }}>
-                None.
-              </div>
-            ) : null}
-
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!newSubActivity.trim()) return;
-                void apply(null, () =>
-                  send<Snapshot>(`/api/v1/sub-modules/${subModule.id}/sub-activities`, 'POST', {
-                    name: newSubActivity.trim(),
-                  }),
-                ).then((result) => {
-                  if (result) setNewSubActivity('');
-                });
-              }}
-              style={{
-                display: 'flex',
-                gap: 'var(--space-2)',
-                padding: 'var(--space-3) var(--space-4)',
-                alignItems: 'center',
-              }}
-            >
-              <input
-                className="input"
-                style={{ flex: 1 }}
-                value={newSubActivity}
-                onChange={(event) => setNewSubActivity(event.target.value)}
-                placeholder={`New ${words.subActivity.lower}, e.g. Deletion`}
-                aria-label={`New ${words.subActivity.lower} name`}
-              />
-              <button
-                type="submit"
-                className="btn btn-secondary"
-                disabled={!canEdit || subModule.closed}
-                title={
-                  canEdit
-                    ? subModule.closed
-                      ? 'This module is closed. Reopen it before changing its sub-activities.'
-                      : undefined
-                    : reasonFor('module.edit')
-                }
-              >
-                Add
-              </button>
-            </form>
           </div>
-          <div
-            style={{
-              marginTop: 'var(--space-2)',
-              fontSize: 12,
-              color: 'var(--color-neutral-600)',
-              lineHeight: 1.4,
-              textWrap: 'pretty',
-            }}
-          >
-            {subModule.sub_activities.length
-              ? 'Each deliverable is a roll-up: it only counts as done when every sub-activity is done. Open a row under Deliverables to change each sub-activity, and use “team & dates” to assign people and due dates per sub-activity.'
-              : 'This module has no sub-activities — its deliverable row is tracked directly. Adding the first one turns that row into a roll-up and carries the deliverables it already holds onto that sub-activity.'}
-          </div>
+        </div>
+      ) : null}
 
-          <SectionHeading>Defects on this {words.subModule.lower}</SectionHeading>
-          <div className="bordered">
-            {snapshot.defects
-              .filter((defect) => defect.sub_module_id === subModule.id)
-              .map((defect) => (
-                <div
-                  key={defect.id}
-                  style={{
-                    padding: 'var(--space-3) var(--space-4)',
-                    borderBottom: '1px solid var(--color-divider)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-3)' }}>
-                    <span className="tag tag-neutral" style={{ flex: 'none' }}>
-                      {defect.severity}
-                    </span>
-                    <span style={{ flex: 1, fontSize: 13, lineHeight: 1.35, textWrap: 'pretty' }}>
-                      {defect.description}
-                    </span>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-heading)',
-                        fontSize: 12,
-                        letterSpacing: '.08em',
-                        textTransform: 'uppercase',
-                        flex: 'none',
-                      }}
-                    >
-                      {defect.status}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: 'var(--space-1)', fontSize: 12, color: 'var(--color-neutral-600)' }}>
-                    {defect.phase} · run {defect.child_req_id || '—'} · {defect.raised_by},{' '}
-                    {formatStamp(defect.created_at)}
-                  </div>
-                </div>
-              ))}
-            {snapshot.defects.filter((defect) => defect.sub_module_id === subModule.id).length === 0 ? (
-              <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 13, color: 'var(--color-neutral-600)' }}>
-                None raised.
-              </div>
-            ) : null}
-          </div>
-
-          <SectionHeading>Links</SectionHeading>
+      {tab === 'links' ? (
+        <>
+          <SectionHeading first>Links</SectionHeading>
           <Blueprint padded={false}>
             {subModule.links.map((link) => (
               <div
@@ -914,8 +959,8 @@ export function SubModuleScreen() {
               </button>
             </form>
           </Blueprint>
-        </div>
-      </div>
+        </>
+      ) : null}
     </div>
   );
 }

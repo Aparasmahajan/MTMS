@@ -28,6 +28,7 @@ const KIND_MARK: Record<NotificationView['kind'], string> = {
   assignment: '+',
   'assignment.due': '◷',
   'assignment.overdue': '!',
+  ticket: '#',
 };
 
 export function InboxMenu() {

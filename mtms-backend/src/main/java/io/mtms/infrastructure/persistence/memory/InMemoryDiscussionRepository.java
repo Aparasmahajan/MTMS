@@ -60,6 +60,17 @@ public class InMemoryDiscussionRepository implements DiscussionRepository {
   }
 
   @Override
+  public void updateTopic(UUID threadId, String topic) {
+    db.threads.replaceAll(
+        thread ->
+            thread.id().equals(threadId)
+                ? new Discussions.Thread(
+                    thread.id(), thread.projectId(), thread.scopeType(), thread.scopeId(), topic,
+                    thread.createdBy(), thread.createdByName(), thread.createdAt(), thread.archivedAt())
+                : thread);
+  }
+
+  @Override
   public void archiveThread(UUID threadId, Instant at) {
     for (int i = 0; i < db.threads.size(); i++) {
       Discussions.Thread current = db.threads.get(i);

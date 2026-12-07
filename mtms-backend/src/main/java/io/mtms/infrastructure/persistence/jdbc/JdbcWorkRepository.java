@@ -162,10 +162,11 @@ public class JdbcWorkRepository implements WorkRepository {
     jdbc.update(
         """
         UPDATE work_logs
-           SET sub_activity_id = ?, step_entry_id = ?, work_date = ?, hours = ?, summary = ?,
-               blocker = ?, updated_at = ?
+           SET sub_module_id = ?, sub_activity_id = ?, step_entry_id = ?, work_date = ?, hours = ?,
+               summary = ?, blocker = ?, updated_at = ?
          WHERE id = ? AND project_id = ?
         """,
+        log.subModuleId(),
         log.subActivityId(),
         log.stepEntryId(),
         Sql.date(log.workDate()),

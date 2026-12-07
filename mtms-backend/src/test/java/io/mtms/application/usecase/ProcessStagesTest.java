@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.mtms.application.Actor;
 import io.mtms.application.ServiceException;
+import io.mtms.application.SnapshotService;
+import io.mtms.domain.view.Views;
+import io.mtms.infrastructure.cache.InMemorySnapshotCache;
 import io.mtms.domain.PermissionKey;
 import io.mtms.domain.model.Modules;
 import io.mtms.domain.model.Process;
@@ -51,6 +54,7 @@ class ProcessStagesTest {
   private OwnerUseCases owners;
   private ProcessUseCases process;
   private SubModuleUseCases modules;
+  private SnapshotService snapshots;
 
   private UUID projectId;
   private UUID subModuleId;
@@ -85,6 +89,10 @@ class ProcessStagesTest {
     StepUseCases stepUseCases =
         new StepUseCases(steps, projects, subModules, access, ownerRows, notifications, support);
     modules = new SubModuleUseCases(projects, subModules, support, stepUseCases);
+    snapshots =
+        new SnapshotService(
+            projects, access, new InMemoryNotificationRepository(db), new InMemorySnapshotCache(),
+            "https://tms.example/browse");
 
     access.insertTenant(
         new Tenancy.Tenant(TENANT, "Azalio", "azalio", Tenancy.TenantStatus.ACTIVE, Instant.now()));
@@ -329,5 +337,191 @@ class ProcessStagesTest {
     assertThrows(
         ServiceException.class,
         () -> modules.setFields(admin(), subModuleId, null, false, null, false, null, false, "  "));
+  }
+
+  // --- Stages that follow deliverables ---------------------------------------
+
+  private void columns(String group, String... environments) {
+    int order = 0;
+    for (String environment : environments) {
+      projects.insertColumn(
+          new Projects.DeliverableColumn(
+              UUID.randomUUID(), projectId, group + "_" + environment, environment.toUpperCase(),
+              group + " on " + environment, List.of("notloaded", "loaded"), true, order++,
+              environment, group, group.toUpperCase()));
+    }
+  }
+
+  private void cell(String key, String status, Instant at) {
+    subModules.upsertCell(new Modules.Cell(subModuleId, null, key, status, "Dhruv", at));
+    projects.bumpRevision(projectId);
+  }
+
+  private Views.ProcessStepView step(UUID stageId) {
+    return snapshots.of(admin()).subModules().stream()
+        .filter(view -> view.id().equals(subModuleId.toString()))
+        .findFirst()
+        .orElseThrow()
+        .process()
+        .stream()
+        .filter(view -> view.stageId().equals(stageId.toString()))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  @DisplayName("a stage following columns moves on its own as the cells are updated")
+  void trackedStageFollowsCells() {
+    columns("valid", "lab", "prod");
+    UUID stage = process.addStage(admin(), "Validation YAML", "", null, List.of("valid_prod", "valid_lab"), null);
+    assertEquals(List.of("valid_lab", "valid_prod"), processRows.stages(projectId).get(0).columnKeys());
+
+    assertEquals("not_started", step(stage).status());
+    assertTrue(step(stage).tracked());
+
+    cell("valid_lab", "loaded", Instant.parse("2027-01-10T09:00:00Z"));
+    assertEquals("in_progress", step(stage).status());
+
+    cell("valid_prod", "loaded", Instant.parse("2027-01-12T09:00:00Z"));
+    Views.ProcessStepView done = step(stage);
+    assertEquals("done", done.status());
+    assertEquals("2027-01-12", done.doneDate());
+    assertEquals("Dhruv", done.doneBy());
+
+    cell("valid_prod", "notloaded", Instant.parse("2027-01-13T09:00:00Z"));
+    assertEquals("in_progress", step(stage).status());
+  }
+
+  @Test
+  @DisplayName("on a sub-module with sub-activities, every sub-activity's cell counts")
+  void trackedStageReadsSubActivities() {
+    columns("exec", "prod");
+    UUID stage = process.addStage(admin(), "Execution YAML", "", null, List.of("exec_prod"), null);
+    UUID a = UUID.randomUUID();
+    UUID b = UUID.randomUUID();
+    subModules.insertSubActivity(new Modules.SubActivity(a, subModuleId, "A", 0));
+    subModules.insertSubActivity(new Modules.SubActivity(b, subModuleId, "B", 1));
+
+    subModules.upsertCell(new Modules.Cell(subModuleId, a, "exec_prod", "loaded", "Dhruv", Instant.now()));
+    projects.bumpRevision(projectId);
+    assertEquals("in_progress", step(stage).status());
+    subModules.upsertCell(new Modules.Cell(subModuleId, b, "exec_prod", "loaded", "Asha", Instant.now()));
+    projects.bumpRevision(projectId);
+    assertEquals("done", step(stage).status());
+  }
+
+  @Test
+  @DisplayName("a tracked stage is not marked by hand, but can be planned, noted and skipped")
+  void trackedStageRefusesMarking() {
+    columns("valid", "prod");
+    UUID stage = process.addStage(admin(), "Validation YAML", "", null, List.of("valid_prod"), null);
+
+    ServiceException refused =
+        assertThrows(ServiceException.class, () -> process.update(admin(), subModuleId, stage, status("done")));
+    assertEquals(ServiceException.Code.CONFLICT, refused.code());
+    assertTrue(refused.getMessage().contains("VALID·PROD"), refused.getMessage());
+
+    process.update(admin(), subModuleId, stage, planned(TODAY.plusDays(3)));
+    process.update(admin(), subModuleId, stage, status("skipped"));
+    cell("valid_prod", "loaded", Instant.now());
+    assertEquals("skipped", step(stage).status());
+
+    process.update(admin(), subModuleId, stage, status("not_started"));
+    assertEquals("done", step(stage).status());
+    assertEquals(TODAY.plusDays(3).toString(), step(stage).plannedDate());
+    assertThrows(
+        ServiceException.class, () -> process.update(admin(), subModuleId, stage, status("not_started")));
+  }
+
+  @Test
+  @DisplayName("linking checks the columns, and unlinking hands the stage back to people")
+  void linkingRules() {
+    columns("valid", "prod");
+    UUID stage = process.addStage(admin(), "Validation YAML", "", null);
+    assertEquals(
+        ServiceException.Code.VALIDATION_FAILED,
+        assertThrows(
+                ServiceException.class,
+                () -> process.updateStage(admin(), stage, null, null, null, false, null, List.of("nope"), null))
+            .code());
+    assertEquals(
+        ServiceException.Code.FORBIDDEN,
+        assertThrows(
+                ServiceException.class,
+                () ->
+                    process.updateStage(
+                        member(devId, "Dhruv"), stage, null, null, null, false, null, List.of("valid_prod"), null))
+            .code());
+
+    process.updateStage(admin(), stage, null, null, null, false, null, List.of("valid_prod"), null);
+    assertTrue(step(stage).tracked());
+    assertEquals(
+        List.of("valid_prod"),
+        snapshots.of(admin()).config().processStages().get(0).columnKeys());
+
+    process.updateStage(admin(), stage, null, null, null, false, null, List.of(), null);
+    assertTrue(!step(stage).tracked());
+    process.update(member(devId, "Dhruv"), subModuleId, stage, status("done"));
+    assertEquals("done", step(stage).status());
+  }
+
+  @Test
+  @DisplayName("a column whose environment is switched off stops counting")
+  void switchedOffColumnIsIgnored() {
+    projects.insertEnvironment(projectId, new Projects.Environment("lab", "Lab", "LAB", true), 0);
+    columns("valid", "lab");
+    UUID stage = process.addStage(admin(), "Validation YAML", "", null, List.of("valid_lab"), null);
+    assertTrue(step(stage).tracked());
+    projects.setEnvironmentEnabled(projectId, "lab", false);
+    projects.bumpRevision(projectId);
+    assertTrue(!step(stage).tracked());
+    process.update(member(devId, "Dhruv"), subModuleId, stage, status("in_progress"));
+  }
+
+  @Test
+  @DisplayName("a not-required cell counts as settled for the stage")
+  void notRequiredCellSettlesTheStage() {
+    columns("valid", "lab", "preprod", "prod");
+    UUID stage =
+        process.addStage(admin(), "Validation YAML", "", null, List.of("valid_lab", "valid_preprod", "valid_prod"), null);
+    cell("valid_lab", "loaded", Instant.parse("2027-01-10T09:00:00Z"));
+    cell("valid_preprod", "notrequired", Instant.parse("2027-01-11T09:00:00Z"));
+    assertEquals("in_progress", step(stage).status());
+    cell("valid_prod", "loaded", Instant.parse("2027-01-12T09:00:00Z"));
+    assertEquals("done", step(stage).status());
+    assertEquals("2027-01-12", step(stage).doneDate());
+  }
+
+  @Test
+  @DisplayName("a column not required for the stage moves it but does not hold it back")
+  void optionalColumnsOnlyMoveTheStage() {
+    columns("valid", "lab", "prod");
+    UUID stage =
+        process.addStage(
+            admin(), "Validation YAML", "", null, List.of("valid_lab", "valid_prod"), List.of("valid_lab"));
+    assertEquals(List.of("valid_lab"), processRows.stages(projectId).get(0).optionalKeys());
+
+    cell("valid_lab", "loaded", Instant.parse("2027-01-10T09:00:00Z"));
+    assertEquals("in_progress", step(stage).status());
+    cell("valid_lab", "notloaded", Instant.parse("2027-01-11T09:00:00Z"));
+    cell("valid_prod", "loaded", Instant.parse("2027-01-12T09:00:00Z"));
+    assertEquals("done", step(stage).status());
+
+    // Every followed column optional: they all count, or the stage could never finish.
+    process.updateStage(admin(), stage, null, null, null, false, null, null, List.of("valid_lab", "valid_prod"));
+    assertEquals("in_progress", step(stage).status());
+
+    // Dropping a followed column drops it from the optional ones too.
+    process.updateStage(admin(), stage, null, null, null, false, null, List.of("valid_prod"), null);
+    assertEquals(List.of("valid_prod"), processRows.stages(projectId).get(0).optionalKeys());
+    assertEquals(
+        List.of("valid_prod"), snapshots.of(admin()).config().processStages().get(0).optionalColumnKeys());
+
+    assertEquals(
+        ServiceException.Code.VALIDATION_FAILED,
+        assertThrows(
+                ServiceException.class,
+                () -> process.updateStage(admin(), stage, null, null, null, false, null, null, List.of("valid_lab")))
+            .code());
   }
 }

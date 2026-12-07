@@ -600,9 +600,9 @@ class OrganisationMembershipTest {
               Set.of(
                   PermissionKey.PROJECT_VIEW,
                   PermissionKey.MODULE_EDIT,
-                  PermissionKey.DEFECT_CREATE,
-                  PermissionKey.DEFECT_ASSIGN,
-                  PermissionKey.DEFECT_TRANSITION)));
+                  PermissionKey.TICKET_MANAGE,
+                  PermissionKey.DELIVERABLE_UPDATE,
+                  PermissionKey.FNI_DATE)));
 
       UUID rolesAdminUser = user("RolesAdmin", false);
       grantOrgWide(
@@ -611,9 +611,9 @@ class OrganisationMembershipTest {
           PermissionKey.ADMIN_AUDIT_VIEW,
           PermissionKey.PROJECT_VIEW,
           PermissionKey.MODULE_EDIT,
-          PermissionKey.DEFECT_CREATE,
-          PermissionKey.DEFECT_ASSIGN,
-          PermissionKey.DEFECT_TRANSITION);
+          PermissionKey.TICKET_MANAGE,
+          PermissionKey.DELIVERABLE_UPDATE,
+          PermissionKey.FNI_DATE);
       Actor rolesAdmin =
           new Actor(
               rolesAdminUser,
@@ -627,9 +627,9 @@ class OrganisationMembershipTest {
                   PermissionKey.ADMIN_AUDIT_VIEW,
                   PermissionKey.PROJECT_VIEW,
                   PermissionKey.MODULE_EDIT,
-                  PermissionKey.DEFECT_CREATE,
-                  PermissionKey.DEFECT_ASSIGN,
-                  PermissionKey.DEFECT_TRANSITION),
+                  PermissionKey.TICKET_MANAGE,
+                  PermissionKey.DELIVERABLE_UPDATE,
+                  PermissionKey.FNI_DATE),
               Set.of());
 
       useCases.setRolePermission(rolesAdmin, id, "admin.audit.view", true);

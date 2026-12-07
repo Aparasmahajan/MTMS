@@ -23,19 +23,18 @@ const ALL = [
   'project.view', 'project.create', 'project.members.manage', 'project.config',
   'module.create', 'module.edit', 'module.clone', 'deliverable.update', 'assignment.manage',
   'prod.confirm', 'fni.date', 'fni.signoff',
-  'defect.create', 'defect.transition', 'defect.assign',
+  'ticket.manage',
   'admin.users.manage', 'admin.roles.manage', 'admin.audit.view',
 ];
 const ROLES = {
   subadmin: ALL.filter((k) => k !== 'project.create' && k !== 'admin.roles.manage'),
   release: [
     'project.view', 'module.create', 'module.edit', 'module.clone', 'deliverable.update',
-    'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff', 'defect.create', 'defect.transition',
-    'defect.assign', 'admin.audit.view',
+    'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff', 'ticket.manage', 'admin.audit.view',
   ],
-  devops: ['project.view', 'deliverable.update', 'prod.confirm', 'defect.create', 'defect.transition'],
-  dev: ['project.view', 'deliverable.update', 'defect.create', 'defect.transition'],
-  qa: ['project.view', 'deliverable.update', 'defect.create', 'defect.transition', 'defect.assign'],
+  devops: ['project.view', 'deliverable.update', 'prod.confirm'],
+  dev: ['project.view', 'deliverable.update'],
+  qa: ['project.view', 'deliverable.update', 'ticket.manage'],
   viewer: ['project.view'],
 };
 
@@ -141,6 +140,16 @@ async function main() {
   await admin.ok('add column', '/api/v1/config/columns', 'POST', {
     key: COL, label: `CIQ${RUN.slice(-3)}`, full: 'CIQ received', allowed: ['notcreated', 'created'], counts: true,
   });
+  {
+    const long = await admin.raw('/api/v1/config/columns', 'POST', {
+      key: 'x'.repeat(41), label: 'LONG', full: 'Too long a key', allowed: ['notloaded', 'loaded'], counts: true,
+    });
+    check('columns · a key over 40 characters is refused with a reason, not a crash', long.status === 422, `got ${long.status}`);
+    const longGroup = await admin.raw('/api/v1/config/columns/grouped', 'POST', {
+      group_key: 'y'.repeat(25), group_label: 'LONG', full: 'Too long', allowed: ['notloaded', 'loaded'],
+    });
+    check('columns · a per-environment key over 24 characters is refused', longGroup.status === 422, `got ${longGroup.status}`);
+  }
   s = await admin.snap();
   if (!s.config.columns.some((c) => c.key === FNI)) {
     await admin.ok('add FNI column', '/api/v1/config/columns', 'POST', {
@@ -370,11 +379,139 @@ async function main() {
         `can_tick=${shown.can_tick}`);
     }
 
-    // Defects: defect.create.
-    const DESC = `E2E defect ${key} ${RUN}`;
-    await trial(session, key, 'log a defect', can('defect.create'),
-      (p) => p.raw('/api/v1/defects', 'POST', { sub_module_id: id, phase: 'Staging test', severity: 'Low', description: DESC }),
-      async () => (await admin.snap()).defects.some((d) => d.description === DESC));
+    // Tickets: anybody who can see the project raises one; the assignee moves their own;
+    // ticket.manage moves or assigns anybody's; project.config changes the stages.
+    {
+      const ticketNamed = async (topic) => (await admin.snap()).tickets.find((t) => t.topic === topic);
+      const stageNamed = async (label) => (await admin.snap()).config.ticket_stages.find((st) => st.label === label && !st.archived);
+      const RAISED = `E2E ticket ${key} ${RUN}`;
+      await trial(session, key, 'raise a ticket', true,
+        (p) => p.raw('/api/v1/tickets', 'POST', { scope_type: 'sub_module', scope_id: id, type: 'issue', topic: RAISED, body: 'seen in lab' }),
+        async () => !!(await ticketNamed(RAISED)));
+      const raised = await ticketNamed(RAISED);
+      check(`${key} · a raised ticket is numbered and starts open`,
+        raised && raised.number > 0 && raised.stage_category === 'open' && raised.type === 'issue', JSON.stringify(raised));
+
+      const OWN = `E2E own ${key} ${RUN}`;
+      const OTHERS = `E2E others ${key} ${RUN}`;
+      await admin.ok('ticket for them', '/api/v1/tickets', 'POST', { scope_type: 'sub_module', scope_id: id, topic: OWN, assignee_id: userId });
+      await admin.ok('ticket for nobody', '/api/v1/tickets', 'POST', { scope_type: 'sub_module', scope_id: id, topic: OTHERS });
+      const own = await ticketNamed(OWN);
+      const others = await ticketNamed(OTHERS);
+      const working = await stageNamed('In progress');
+      {
+        const seen = await session.snap();
+        const mineSeen = seen.tickets.find((t) => t.id === own.id);
+        const othersSeen = seen.tickets.find((t) => t.id === others.id);
+        check(`${key} · told they may move their own ticket`, mineSeen?.can_move === true, JSON.stringify(mineSeen?.can_move));
+        check(`${key} · told whether they may move somebody else's`, othersSeen?.can_move === can('ticket.manage'),
+          JSON.stringify(othersSeen?.can_move));
+        check(`${key} · told whether they may assign`, othersSeen?.can_assign === can('ticket.manage'),
+          JSON.stringify(othersSeen?.can_assign));
+      }
+      await trial(session, key, 'move a ticket assigned to them', true,
+        (p) => p.raw(`/api/v1/tickets/${own.id}`, 'PATCH', { stage_id: working.id }),
+        async () => (await ticketNamed(OWN)).stage_id === working.id);
+      await trial(session, key, "move somebody else's ticket", can('ticket.manage'),
+        (p) => p.raw(`/api/v1/tickets/${others.id}`, 'PATCH', { stage_id: working.id }),
+        async () => (await ticketNamed(OTHERS)).stage_id === working.id);
+      await trial(session, key, 'assign a ticket', can('ticket.manage'),
+        (p) => p.raw(`/api/v1/tickets/${others.id}`, 'PATCH', { assignee_id: userId }),
+        async () => (await ticketNamed(OTHERS)).assignee_id === userId);
+      await trial(session, key, 'set a due date on a ticket', can('ticket.manage'),
+        (p) => p.raw(`/api/v1/tickets/${own.id}`, 'PATCH', { due_date: '2027-01-01' }),
+        async () => (await ticketNamed(OWN)).due_date === '2027-01-01');
+      await trial(session, key, 'retitle a ticket they raised', true,
+        (p) => p.raw(`/api/v1/tickets/${raised.id}`, 'PATCH', { topic: `${RAISED} (edited)` }),
+        async () => !!(await ticketNamed(`${RAISED} (edited)`)));
+      await trial(session, key, "retitle somebody else's ticket", can('ticket.manage'),
+        (p) => p.raw(`/api/v1/tickets/${others.id}`, 'PATCH', { topic: `${OTHERS} (edited)` }),
+        async () => !!(await ticketNamed(`${OTHERS} (edited)`)));
+      const STAGE = `Stage ${key} ${RUN}`.slice(0, 60);
+      await trial(session, key, 'add a ticket stage', can('project.config'),
+        (p) => p.raw('/api/v1/tickets/stages', 'POST', { label: STAGE, category: 'active' }),
+        async () => !!(await stageNamed(STAGE)));
+      const made = await stageNamed(STAGE);
+      if (made) await admin.ok('archive ticket stage', `/api/v1/tickets/stages/${made.id}`, 'PATCH', { archived: true });
+    }
+  }
+
+  // --- Tickets: types, delay notifications, closing, the old route --------------------------------
+  {
+    const smId = subModuleNamed(await admin.snap(), `SM-dev-${RUN}`).id;
+    const ticketNamed = async (topic) => (await admin.snap()).tickets.find((t) => t.topic === topic);
+    const post = (who, body) => who.raw('/api/v1/tickets', 'POST', { scope_type: 'sub_module', scope_id: smId, ...body });
+    const viewer = people.viewer.session;
+
+    let r = await post(viewer, { type: 'delay', topic: `no days ${RUN}`, cause: 'Dependency' });
+    check('tickets · a delay without days is refused', r.status === 422, `got ${r.status}`);
+    r = await post(viewer, { type: 'delay', topic: `bad cause ${RUN}`, delay_days: 2, cause: `Not a cause ${RUN}` });
+    check("tickets · a delay must use one of the project's causes", r.status === 422, `got ${r.status}`);
+    r = await post(viewer, { type: 'defect', topic: `no severity ${RUN}`, phase: 'Staging test' });
+    check('tickets · a defect without a severity is refused', r.status === 422, `got ${r.status}`);
+    r = await post(viewer, { type: 'defect', topic: `bad run ${RUN}`, severity: 'High', phase: 'Staging test', child_req_id: 'abc' });
+    check('tickets · CHILD_REQ_ID must be a number', r.status === 422, `got ${r.status}`);
+    r = await post(viewer, { type: 'bug', topic: `bad type ${RUN}` });
+    check('tickets · an unknown type is refused', r.status === 422, `got ${r.status}`);
+    r = await post(viewer, { topic: `assign while raising ${RUN}`, assignee_id: people.dev.userId });
+    check('tickets · assigning while raising needs ticket.manage', r.status === 403, `got ${r.status}`);
+
+    const DEFECT = `E2E defect ${RUN}`;
+    await viewer.ok('raise defect', '/api/v1/tickets', 'POST', {
+      scope_type: 'sub_module', scope_id: smId, type: 'defect', topic: DEFECT, severity: 'high', phase: 'Staging test',
+      ticket_key: 'CRAUT-1', child_req_id: '42',
+    });
+    const defect = await ticketNamed(DEFECT);
+    check('tickets · a defect keeps its fields and links its key',
+      defect?.severity === 'High' && defect?.ticket_key === 'CRAUT-1' && (defect?.ticket_url ?? '').endsWith('/CRAUT-1'),
+      JSON.stringify(defect));
+
+    const before = (await people.dev.session.snap()).notifications.filter((n) => n.kind === 'ticket').length;
+    const DELAY = `E2E delay ${RUN}`;
+    await viewer.ok('raise delay', '/api/v1/tickets', 'POST', {
+      scope_type: 'sub_module', scope_id: smId, type: 'delay', topic: DELAY, delay_days: 3, cause: 'Dependency',
+    });
+    const devInbox = (await people.dev.session.snap()).notifications.filter((n) => n.kind === 'ticket');
+    check("tickets · a delay tells the people on the sub-module", devInbox.length === before + 1 &&
+      devInbox.some((n) => n.title.includes('Delay') && n.link.startsWith('/tickets?ticket=')), JSON.stringify(devInbox.slice(0, 2)));
+    const viewerInbox = (await viewer.snap()).notifications.filter((n) => n.kind === 'ticket' && n.title.includes('Delay'));
+    check('tickets · the person raising a delay is not told about it', viewerInbox.length === 0, JSON.stringify(viewerInbox));
+
+    const delay = await ticketNamed(DELAY);
+    const resolved = (await admin.snap()).config.ticket_stages.find((st) => st.label === 'Resolved');
+    await admin.ok('assign delay', `/api/v1/tickets/${delay.id}`, 'PATCH', { assignee_id: people.qa.userId, due_date: '2026-01-01' });
+    let seen = await ticketNamed(DELAY);
+    check('tickets · a past due date reads as overdue while open',
+      seen.due_date === '2026-01-01' && seen.stage_category !== 'closed', JSON.stringify(seen));
+    const viewerMoves = (await viewer.snap()).notifications.length;
+    await people.qa.session.ok('resolve delay', `/api/v1/tickets/${delay.id}`, 'PATCH', { stage_id: resolved.id });
+    seen = await ticketNamed(DELAY);
+    check('tickets · a closed stage stamps resolved', seen.stage_category === 'closed' && !!seen.resolved_at, JSON.stringify(seen));
+    check('tickets · history records every change',
+      seen.history.map((h) => h.kind).join(',') === 'created,edit,assign,stage', seen.history.map((h) => h.kind).join(','));
+    check('tickets · a move tells whoever raised it', (await viewer.snap()).notifications.length > viewerMoves, 'no notification');
+    const timing = (await admin.snap()).ticket_timing.find((t) => t.label === 'Open');
+    check('tickets · time in stage is measured', timing && timing.measured > 0, JSON.stringify(timing));
+
+    r = await people.qa.session.raw('/api/v1/tickets/settings', 'PATCH', { delay_causes: ['Weather'] });
+    check('tickets · delay causes need project.config', r.status === 403, `got ${r.status}`);
+    await admin.ok('delay causes', '/api/v1/tickets/settings', 'PATCH', { delay_causes: ['Dependency', 'Weather'] });
+    r = await post(viewer, { type: 'delay', topic: `weather ${RUN}`, delay_days: 1, cause: 'Weather' });
+    check('tickets · a new delay cause can be used', r.status === 200, `got ${r.status}`);
+
+    const open = (await admin.snap()).config.ticket_stages.find((st) => st.label === 'Open');
+    r = await admin.raw(`/api/v1/tickets/stages/${open.id}`, 'PATCH', { archived: true });
+    check('tickets · the last open stage cannot be archived', r.status === 422, `got ${r.status}`);
+
+    const OLD = `E2E old route ${RUN}`;
+    await viewer.ok('old route', '/api/v1/discussions/threads', 'POST', { scope_type: 'sub_module', scope_id: smId, topic: OLD, body: 'hi' });
+    const old = await ticketNamed(OLD);
+    check('tickets · the old discussion route raises a numbered question',
+      old?.type === 'question' && old.number > 0 && old.comments.length === 1, JSON.stringify(old));
+    const onScreen = subModuleNamed(await admin.snap(), `SM-dev-${RUN}`).threads.some((t) => t.id === old.id);
+    check('tickets · the sub-module lists its tickets', onScreen, 'not on the sub-module');
+    await viewer.ok('archive own', `/api/v1/discussions/threads/${old.id}`, 'DELETE');
+    check('tickets · an archived ticket leaves the board', !(await ticketNamed(OLD)), 'still there');
   }
 
   // --- Work settings: assignment.manage; hours become mandatory ---------------------------------
@@ -522,6 +659,58 @@ async function main() {
     }
   }
 
+  // --- Tracked process stages: follow deliverable columns and move on their own ---------------
+  {
+    const TRACKED = `Tracked ${RUN}`;
+    const SM = `TRK-${RUN}`;
+    await admin.ok('tracked stage', '/api/v1/process/stages', 'POST', { name: TRACKED, column_keys: [COL] });
+    await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: SM });
+    const smId = subModuleNamed(await admin.snap(), SM).id;
+    const stepOn = async () => subModuleNamed(await admin.snap(), SM).process.find((st) => st.name === TRACKED);
+    const configured = (await admin.snap()).config.process_stages.find((st) => st.name === TRACKED);
+    check('tracked · the stage stores the columns it follows',
+      JSON.stringify(configured.column_keys) === JSON.stringify([COL]), JSON.stringify(configured));
+    let step = await stepOn();
+    check('tracked · starts not started, and says it is tracked',
+      step.tracked === true && step.status === 'not_started', JSON.stringify(step));
+    const marked = await admin.raw(`/api/v1/sub-modules/${smId}/process/${step.stage_id}`, 'PATCH', { status: 'done' });
+    check('tracked · marking it by hand is refused', marked.status === 409, `got ${marked.status}`);
+    await admin.ok('tick', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL, status: 'created' });
+    step = await stepOn();
+    check('tracked · done once its cell is done, dated today, by whoever ticked it',
+      step.status === 'done' && step.done_date === new Date().toISOString().slice(0, 10) && !!step.done_by,
+      JSON.stringify(step));
+    await admin.ok('untick', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL, status: 'notcreated' });
+    check('tracked · goes back when the cell goes back', (await stepOn()).status === 'not_started', JSON.stringify(await stepOn()));
+    const na = await admin.raw('/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL, status: 'notrequired' });
+    check('not required · any column takes it, even one whose list lacks it', na.status === 200, `got ${na.status}`);
+    let row = subModuleNamed(await admin.snap(), SM);
+    check('not required · a not-required cell settles the stage', (await stepOn()).status === 'done', JSON.stringify(await stepOn()));
+    check('not required · it is not listed as missing', !row.missing.some((m) => m.startsWith(`CIQ${RUN.slice(-3)}`)), JSON.stringify(row.missing));
+    await admin.ok('optional column', `/api/v1/process/stages/${configured.id}`, 'PATCH', { column_keys: [COL, FNI], optional_column_keys: [FNI] });
+    const linked = (await admin.snap()).config.process_stages.find((st) => st.id === configured.id);
+    check('not required · a stage stores which followed columns it can do without',
+      JSON.stringify(linked.optional_column_keys) === JSON.stringify([FNI]), JSON.stringify(linked));
+    await admin.ok('reset', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL, status: 'notcreated' });
+    await admin.ok('fni pending', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: FNI, status: 'pending' });
+    check('not required · an optional column moves the stage', (await stepOn()).status === 'in_progress', JSON.stringify(await stepOn()));
+    await admin.ok('tick', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL, status: 'created' });
+    check('not required · but the stage is done without it', (await stepOn()).status === 'done', JSON.stringify(await stepOn()));
+    const stray = await admin.raw(`/api/v1/process/stages/${configured.id}`, 'PATCH', { optional_column_keys: ['oh_no'] });
+    check('not required · only a followed column can be not required', stray.status === 422, `got ${stray.status}`);
+    await admin.ok('back to one column', `/api/v1/process/stages/${configured.id}`, 'PATCH', { column_keys: [COL], optional_column_keys: [] });
+    await admin.ok('untick', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL, status: 'notcreated' });
+    await admin.ok('skip', `/api/v1/sub-modules/${smId}/process/${step.stage_id}`, 'PATCH', { status: 'skipped' });
+    check('tracked · can still be skipped', (await stepOn()).status === 'skipped', JSON.stringify(await stepOn()));
+    const unknown = await admin.raw(`/api/v1/process/stages/${configured.id}`, 'PATCH', { column_keys: ['no_such_column'] });
+    check('tracked · an unknown column is refused', unknown.status === 422, `got ${unknown.status}`);
+    const asDev = await people.dev.session.raw(`/api/v1/process/stages/${configured.id}`, 'PATCH', { column_keys: [] });
+    check('tracked · only project.config links columns', asDev.status === 403, `got ${asDev.status}`);
+    await admin.ok('unlink', `/api/v1/process/stages/${configured.id}`, 'PATCH', { column_keys: [] });
+    check('tracked · unlinked, it is marked by hand again', (await stepOn()).tracked === false, JSON.stringify(await stepOn()));
+    await admin.ok('archive tracked stage', `/api/v1/process/stages/${configured.id}`, 'PATCH', { archived: true });
+  }
+
   // --- Renaming a sub-module: module.edit; names stay unique on a module -----------------------
   for (const [key, { session, permissions }] of Object.entries(people)) {
     const FROM = `RN-${key}-${RUN}`;
@@ -548,6 +737,27 @@ async function main() {
     await admin.ok('add part', `/api/v1/sub-modules/${smId}/sub-activities`, 'POST', { name: 'Deletion' });
     const parts = subModuleNamed(await admin.snap(), SM).sub_activities;
     const deletion = parts.find((a) => a.name === 'Deletion');
+    {
+      const dev = people.dev.session;
+      const day = new Date().toISOString().slice(0, 10);
+      const bare = await dev.raw('/api/v1/work-logs', 'POST', { sub_module_id: smId, work_date: day, summary: `whole ${RUN}` });
+      check('work log · a sub-module with sub-activities needs one chosen', bare.status === 422, `got ${bare.status}`);
+      const named = await dev.raw('/api/v1/work-logs', 'POST', {
+        sub_module_id: smId, sub_activity_id: deletion.id, work_date: day, summary: `on deletion ${RUN}`,
+      });
+      check('work log · logged on the chosen sub-activity', named.status === 200, `got ${named.status}`);
+      const entry = (await dev.snap()).work.logs.find((l) => l.summary === `on deletion ${RUN}`);
+      check('work log · the entry records the sub-activity', entry?.sub_activity_id === deletion.id, JSON.stringify(entry));
+      // dev is assigned on the whole of MODULE by now, so somewhere they may not log is on another module.
+      const OTHER_MODULE = `${MODULE}X`;
+      await admin.ok('add module', '/api/v1/config/lists', 'POST', { list: 'modules', action: 'add', value: OTHER_MODULE });
+      await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: OTHER_MODULE, name: `FAR-${RUN}` });
+      const elsewhere = subModuleNamed(await admin.snap(), `FAR-${RUN}`);
+      const moved = await dev.raw(`/api/v1/work-logs/${entry.id}`, 'PATCH', {
+        sub_module_id: elsewhere.id, work_date: day, summary: entry.summary,
+      });
+      check('work log · cannot be moved to a sub-module they may not log on', moved.status === 403, `got ${moved.status}`);
+    }
     for (const [key, { session, permissions }] of Object.entries(people)) {
       const status = key.length % 2 ? 'created' : 'notcreated';
       await admin.ok('reset', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: deletion.id, column_key: COL, status: status === 'created' ? 'notcreated' : 'created' });
