@@ -46,7 +46,66 @@ public record ProjectData(
     List<Drift.Promotion> driftPromotions,
     StepData steps,
     List<io.mtms.domain.model.Owners.Owner> owners,
-    DiscussionData discussions) {
+    DiscussionData discussions,
+    WorkData work,
+    ProcessData process) {
+
+  /** A project read without its process stages — every caller from before they existed. */
+  public ProjectData(
+      Tenancy.Tenant tenant,
+      Projects.Project project,
+      long revision,
+      List<Projects.DeliverableColumn> columns,
+      Projects.ProjectConfig config,
+      List<Modules.SubModule> subModules,
+      List<Modules.SubActivity> subActivities,
+      List<Modules.Cell> cells,
+      List<Modules.Link> links,
+      List<Modules.Run> runs,
+      List<Modules.LibraryEntry> library,
+      List<Defects.Defect> defects,
+      List<Audit.AuditEntry> audit,
+      List<Drift.Deliverable> driftDeliverables,
+      List<Drift.Observation> driftObservations,
+      List<Drift.Report> driftReports,
+      List<Drift.Promotion> driftPromotions,
+      StepData steps,
+      List<io.mtms.domain.model.Owners.Owner> owners,
+      DiscussionData discussions,
+      WorkData work) {
+    this(
+        tenant, project, revision, columns, config, subModules, subActivities, cells, links, runs,
+        library, defects, audit, driftDeliverables, driftObservations, driftReports,
+        driftPromotions, steps, owners, discussions, work, ProcessData.empty());
+  }
+
+  /** A project read without its work log — every caller from before the log existed. */
+  public ProjectData(
+      Tenancy.Tenant tenant,
+      Projects.Project project,
+      long revision,
+      List<Projects.DeliverableColumn> columns,
+      Projects.ProjectConfig config,
+      List<Modules.SubModule> subModules,
+      List<Modules.SubActivity> subActivities,
+      List<Modules.Cell> cells,
+      List<Modules.Link> links,
+      List<Modules.Run> runs,
+      List<Modules.LibraryEntry> library,
+      List<Defects.Defect> defects,
+      List<Audit.AuditEntry> audit,
+      List<Drift.Deliverable> driftDeliverables,
+      List<Drift.Observation> driftObservations,
+      List<Drift.Report> driftReports,
+      List<Drift.Promotion> driftPromotions,
+      StepData steps,
+      List<io.mtms.domain.model.Owners.Owner> owners,
+      DiscussionData discussions) {
+    this(
+        tenant, project, revision, columns, config, subModules, subActivities, cells, links, runs,
+        library, defects, audit, driftDeliverables, driftObservations, driftReports,
+        driftPromotions, steps, owners, discussions, WorkData.empty(), ProcessData.empty());
+  }
 
   /**
    * A project read before steps existed, or one being built in a test that does not care about
@@ -74,13 +133,16 @@ public record ProjectData(
     this(
         tenant, project, revision, columns, config, subModules, subActivities, cells, links, runs,
         library, defects, audit, driftDeliverables, driftObservations, driftReports,
-        driftPromotions, StepData.empty(), List.of(), DiscussionData.empty());
+        driftPromotions, StepData.empty(), List.of(), DiscussionData.empty(), WorkData.empty(),
+        ProcessData.empty());
   }
 
   public ProjectData {
     steps = steps == null ? StepData.empty() : steps;
     owners = owners == null ? List.of() : owners;
     discussions = discussions == null ? DiscussionData.empty() : discussions;
+    work = work == null ? WorkData.empty() : work;
+    process = process == null ? ProcessData.empty() : process;
   }
 
   /** The owner rows on one thing — the overall owner and every team's, unsorted. */

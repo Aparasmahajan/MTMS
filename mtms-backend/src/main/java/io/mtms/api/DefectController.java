@@ -5,6 +5,7 @@ import io.mtms.application.Actor;
 import io.mtms.application.SnapshotService;
 import io.mtms.application.usecase.DefectUseCases;
 import io.mtms.domain.view.Snapshot;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -38,7 +39,7 @@ public class DefectController {
 
   @PostMapping
   public ApiResponse.Success<Snapshot> create(
-      @RequestBody CreateDefectRequest request, Actor actor) {
+      @Valid @RequestBody CreateDefectRequest request, Actor actor) {
 
     defects.create(
         actor,

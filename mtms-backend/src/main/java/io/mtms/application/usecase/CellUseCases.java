@@ -72,11 +72,11 @@ public class CellUseCases {
     // here as well as disabled in the UI, because the UI is not the enforcement point.
     if (command.subActivityId() == null && !subs.isEmpty()) {
       throw ServiceException.badRequest(
-          "This module has subActivities, so its row is a roll-up. Change the subActivity instead.");
+          "This sub-module has sub-activities, so its row is a roll-up. Change a sub-activity instead.");
     }
     if (command.subActivityId() != null
         && subs.stream().noneMatch(sub -> sub.id().equals(command.subActivityId()))) {
-      throw ServiceException.notFound("That subActivity is not on this module.");
+      throw ServiceException.notFound("That sub-activity is not on this sub-module.");
     }
 
     String current =

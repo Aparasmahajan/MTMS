@@ -241,6 +241,62 @@ class OrganisationMembershipTest {
       assertThrows(ServiceException.class, () -> useCases.removeMember(admin(), everywhere));
       assertEquals(1, membershipCount(muskan));
     }
+
+    @Test
+    @DisplayName("refuses removing or demoting a member who holds more on this project")
+    void refusesSomebodyWithMoreAccess() {
+      // Nitin holds a project role with keys Priya does not have. Priya manages members, but
+      // that must not let her take away access bigger than her own.
+      UUID nitin = user("Nitin", false);
+      UUID bigRole = UUID.randomUUID();
+      access.insertRole(
+          new Tenancy.Role(
+              bigRole, TENANT, "release", "Release", "", "", false,
+              Set.of(PermissionKey.PROJECT_VIEW, PermissionKey.FNI_SIGNOFF)));
+      UUID here = UUID.randomUUID();
+      access.insertMembership(
+          new Tenancy.Membership(here, TENANT, nitin, projectId, bigRole, Instant.now()));
+
+      ServiceException removal =
+          assertThrows(ServiceException.class, () -> useCases.removeMember(projectAdmin(), here));
+      assertEquals(ServiceException.Code.FORBIDDEN, removal.code());
+      assertThrows(
+          ServiceException.class,
+          () -> useCases.changeMemberRole(projectAdmin(), here, viewerRoleId));
+
+      assertEquals(1, membershipCount(nitin));
+      assertEquals(bigRole, access.membership(TENANT, here).orElseThrow().roleId());
+    }
+
+    @Test
+    @DisplayName("counts organisation-wide grants as part of what a member holds here")
+    void countsOrganisationWideGrants() {
+      UUID vinayak = user("Vinayak", false);
+      UUID here = membership(vinayak, projectId);
+      grantOrgWide(vinayak, PermissionKey.PROJECT_VIEW, PermissionKey.PROJECT_CONFIG);
+
+      assertThrows(ServiceException.class, () -> useCases.removeMember(projectAdmin(), here));
+      assertEquals(2, membershipCount(vinayak));
+    }
+
+    @Test
+    @DisplayName("ignores grants the member holds on other projects")
+    void ignoresOtherProjects() {
+      UUID dhruv = user("Dhruv", false);
+      UUID here = membership(dhruv, projectId);
+      UUID bigRole = UUID.randomUUID();
+      access.insertRole(
+          new Tenancy.Role(
+              bigRole, TENANT, "release", "Release", "", "", false,
+              Set.of(PermissionKey.PROJECT_VIEW, PermissionKey.FNI_SIGNOFF)));
+      access.insertMembership(
+          new Tenancy.Membership(
+              UUID.randomUUID(), TENANT, dhruv, otherProjectId, bigRole, Instant.now()));
+
+      useCases.removeMember(projectAdmin(), here);
+
+      assertEquals(1, membershipCount(dhruv), "only this project's row goes");
+    }
   }
 
   @Nested

@@ -43,17 +43,28 @@ public class ApiExceptionHandler {
   /** Bean-validation failures, reported field by field so the client can mark the inputs. */
   @ExceptionHandler(MethodArgumentNotValidException.class)
   public ResponseEntity<ApiResponse.Failure> handleValidation(MethodArgumentNotValidException e) {
+    // Keyed by the wire name, snake_case, because that is what the caller sent and what the
+    // message has to point at — `subModuleId` names a field no client ever wrote.
     Map<String, String> fields = new LinkedHashMap<>();
     e.getBindingResult()
         .getFieldErrors()
-        .forEach(error -> fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        .forEach(
+            error ->
+                fields.putIfAbsent(
+                    error.getField().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(),
+                    error.getDefaultMessage()));
+
+    String message =
+        fields.isEmpty()
+            ? "That request did not pass validation."
+            : fields.entrySet().stream()
+                    .map(field -> field.getKey() + " " + field.getValue())
+                    .reduce((a, b) -> a + "; " + b)
+                    .orElseThrow()
+                + ".";
 
     return ResponseEntity.unprocessableEntity()
-        .body(
-            ApiResponse.error(
-                ServiceException.Code.VALIDATION_FAILED.wire(),
-                "That request did not pass validation",
-                fields));
+        .body(ApiResponse.error(ServiceException.Code.VALIDATION_FAILED.wire(), message, fields));
   }
 
   @ExceptionHandler({

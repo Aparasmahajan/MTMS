@@ -367,7 +367,7 @@ public final class DriftAnalysis {
                   Drift.WarningKind.CLAIMED_BUT_DRIFTED.wire(),
                   "High",
                   claiming.size()
-                      + (claiming.size() == 1 ? " module records " : " subModules record ")
+                      + (claiming.size() == 1 ? " sub-module records " : " sub-modules record ")
                       + entry.label()
                       + " as done in prod, but its prod hash is \""
                       + verdict.wire()

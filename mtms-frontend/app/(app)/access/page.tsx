@@ -6,7 +6,12 @@ import { Blueprint, PageTitle, SectionHeading } from '@/components/primitives';
 import { RolesPanel } from '@/components/access/RolesPanel';
 import { send } from '@/lib/client/api';
 import { useBusy } from '@/lib/client/useBusy';
-import { PERMISSION_GROUPS, PERMISSION_LABELS, type PermissionKey } from '@/lib/shared/permissions';
+import {
+  PERMISSION_GROUPS,
+  PERMISSION_LABELS,
+  organisationDeniedReason,
+  type PermissionKey,
+} from '@/lib/shared/permissions';
 import type { Snapshot } from '@/lib/shared/views';
 
 /**
@@ -145,7 +150,7 @@ export default function AccessPage() {
     // issuing another one and invalidating the first. The same link is now in the issuer's own
     // inbox, so the banner can say where it went instead of demanding the reader act now.
     setNotice(
-      `Password reset for ${meta.display_name}. ${meta.delivery_detail ?? ''} It works once and expires in seven days. The link is in your inbox (⚿, top right) if you need it again: ${meta.reset_url}`,
+      `Password reset for ${meta.display_name}. ${meta.delivery_detail ?? ''} It works once and expires in seven days. The link is in your Inbox (top right) if you need it again: ${meta.reset_url}`,
     );
   }
 
@@ -267,15 +272,15 @@ export default function AccessPage() {
       const link = String(meta.accept_url);
       setNotice(
         meta.delivery_state === 'sent'
-          ? `Invitation sent. ${String(meta.delivery_detail)} The link is also in your inbox (⚿, top right): ${link}`
-          : `Invitation created. ${String(meta.delivery_detail)} Send them this single-use link — it is in your inbox (⚿, top right) too: ${link}`,
+          ? `Invitation sent. ${String(meta.delivery_detail)} The link is also in your Inbox (top right): ${link}`
+          : `Invitation created. ${String(meta.delivery_detail)} Send them this single-use link — it is in your Inbox (top right) too: ${link}`,
       );
     }
   }
 
   function toggle(role: (typeof roles)[number], permission: PermissionKey) {
     if (!canManageRoles) {
-      setNotice(reasonFor('admin.roles.manage'));
+      setNotice(organisationDeniedReason('admin.roles.manage'));
       return;
     }
     const granted = !role.permissions.includes(permission);
@@ -406,7 +411,9 @@ export default function AccessPage() {
             onChange={(event) => setScope(event.target.value)}
             aria-label="Scope"
           >
-            <option value="org">{org.name} — all projects</option>
+            <option value="org" disabled={!canManageOrg}>
+              {org.name} — all projects{canManageOrg ? '' : ' (needs organisation admin)'}
+            </option>
             {projects.map((project) => (
               <option key={project.id} value={project.id}>
                 {project.key}
@@ -501,7 +508,7 @@ export default function AccessPage() {
             Roles &amp; permissions
           </h4>
           <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
-            {canManageRoles ? 'click a cell to grant or revoke' : reasonFor('admin.roles.manage')}
+            {canManageRoles ? 'click a cell to grant or revoke' : organisationDeniedReason('admin.roles.manage')}
           </span>
         </div>
 
@@ -845,6 +852,10 @@ export default function AccessPage() {
               // Absent, not null — the service omits null fields entirely, so `== null`
               // catches both spellings and `!== null` would have been true for `undefined`.
               const orgWide = user.org_wide_membership_id == null ? null : user.org_wide_membership_id;
+              const isSelf = user.id === snapshot.me.user_id;
+              // Somebody with more access than you: the service refuses every change below.
+              const outranked = user.outranked === true;
+              const outrankedReason = `${user.display_name} holds permissions you do not hold across the organisation`;
 
               return (
                 <tr key={user.id} style={removed ? { opacity: 0.55 } : undefined}>
@@ -901,13 +912,15 @@ export default function AccessPage() {
                           className="input"
                           style={{ width: 140, padding: '2px 6px', fontSize: 12 }}
                           value={user.org_wide_role_id ?? ''}
-                          disabled={!canManageOrg || user.id === snapshot.me.user_id}
+                          disabled={!canManageOrg || isSelf || outranked}
                           title={
-                            user.id === snapshot.me.user_id
+                            isSelf
                               ? 'You cannot change your own access'
-                              : canManageOrg
-                                ? `${user.display_name} has this role on every project`
-                                : reasonFor('admin.users.manage')
+                              : !canManageOrg
+                                ? organisationDeniedReason('admin.users.manage')
+                                : outranked
+                                  ? outrankedReason
+                                  : `${user.display_name} has this role on every project`
                           }
                           aria-label={`Organisation-wide role for ${user.display_name}`}
                           onChange={(event) => {
@@ -931,7 +944,7 @@ export default function AccessPage() {
                             </option>
                           ))}
                         </select>
-                        {canManageOrg && user.id !== snapshot.me.user_id ? (
+                        {canManageOrg && !isSelf && !outranked ? (
                           <button
                             type="button"
                             title={`Take away ${user.display_name}'s access to every project. Any single-project access they hold is kept.`}
@@ -996,8 +1009,13 @@ export default function AccessPage() {
                         <button
                           type="button"
                           className="btn btn-secondary"
-                          style={{ fontSize: 12, padding: '2px 10px' }}
-                          title={`Issue a single-use link for ${user.email} to choose a new password`}
+                          style={{ fontSize: 12, padding: '2px 10px', opacity: outranked ? 0.5 : 1 }}
+                          disabled={outranked}
+                          title={
+                            outranked
+                              ? outrankedReason
+                              : `Issue a single-use link for ${user.email} to choose a new password`
+                          }
                           onClick={() => void resetPassword(user.id, user.display_name)}
                         >
                           Reset
@@ -1055,7 +1073,7 @@ export default function AccessPage() {
             textWrap: 'pretty',
           }}
         >
-          {reasonFor('admin.users.manage')} — an organisation administrator or a super admin
+          {organisationDeniedReason('admin.users.manage')} — an organisation administrator or a super admin
           changes who belongs to {org.name}.
         </div>
       ) : null}

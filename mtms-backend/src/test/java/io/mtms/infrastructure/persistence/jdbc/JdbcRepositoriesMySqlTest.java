@@ -2,6 +2,7 @@ package io.mtms.infrastructure.persistence.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +20,7 @@ import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Scope;
 import io.mtms.domain.model.Steps;
 import io.mtms.domain.model.Tenancy;
+import io.mtms.domain.model.Work;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -68,6 +70,8 @@ class JdbcRepositoriesMySqlTest {
   private static JdbcOwnerRepository ownerRows;
   private static JdbcDiscussionRepository discussionRows;
   private static JdbcNotificationRepository notificationRows;
+  private static JdbcWorkRepository workRows;
+  private static JdbcProcessRepository processRows;
 
   @BeforeAll
   static void migrate() {
@@ -91,7 +95,10 @@ class JdbcRepositoriesMySqlTest {
     ownerRows = new JdbcOwnerRepository(jdbc);
     discussionRows = new JdbcDiscussionRepository(jdbc);
     notificationRows = new JdbcNotificationRepository(jdbc);
-    projects = new JdbcProjectRepository(jdbc, mapper, steps, ownerRows, discussionRows);
+    workRows = new JdbcWorkRepository(jdbc);
+    processRows = new JdbcProcessRepository(jdbc);
+    projects =
+        new JdbcProjectRepository(jdbc, mapper, steps, ownerRows, discussionRows, workRows, processRows);
     subModules = new JdbcSubModuleRepository(jdbc, mapper);
 
     access.insertTenant(
@@ -761,6 +768,43 @@ class JdbcRepositoriesMySqlTest {
       assertTrue(ownerRows.load(mine).isEmpty());
       assertEquals(1, ownerRows.load(theirs).size());
     }
+
+    @Test
+    @DisplayName("dates, status, stamps and cascade survive a round trip")
+    void assignmentFields() {
+      UUID project = newProject();
+      UUID scope = UUID.randomUUID();
+      java.time.LocalDate start = java.time.LocalDate.of(2027, 1, 4);
+      java.time.LocalDate due = java.time.LocalDate.of(2027, 1, 15);
+      Owners.Owner row =
+          new Owners.Owner(UUID.randomUUID(), project, Scope.MODULE, scope, roleNamed("Dev"),
+              person("Bhavnish"), NOW, start, due, Owners.Status.NOT_STARTED, null, null, true);
+      ownerRows.insert(row);
+
+      Owners.Owner read = ownerRows.find(project, row.id()).orElseThrow();
+      assertEquals(start, read.plannedStart());
+      assertEquals(due, read.dueDate());
+      assertEquals(Owners.Status.NOT_STARTED, read.status());
+      assertTrue(read.cascadeDown());
+
+      ownerRows.update(read.withStatus(Owners.Status.DONE, NOW).withDates(null, due));
+      Owners.Owner done = ownerRows.find(project, row.id()).orElseThrow();
+      assertEquals(Owners.Status.DONE, done.status());
+      assertNull(done.plannedStart());
+      assertEquals(NOW, done.startedAt());
+      assertEquals(NOW, done.finishedAt());
+    }
+
+    @Test
+    @DisplayName("the schema refuses a due date before the planned start")
+    void dateOrderConstraint() {
+      UUID project = newProject();
+      Owners.Owner row =
+          new Owners.Owner(UUID.randomUUID(), project, Scope.MODULE, UUID.randomUUID(), null,
+              person("Bhavnish"), NOW, java.time.LocalDate.of(2027, 2, 1),
+              java.time.LocalDate.of(2027, 1, 1), Owners.Status.NOT_STARTED, null, null, false);
+      assertThrows(Exception.class, () -> ownerRows.insert(row));
+    }
   }
 
   /**
@@ -1038,6 +1082,230 @@ class JdbcRepositoriesMySqlTest {
 
       assertTrue(notificationRows.inbox(TENANT, bhavnish, 10).isEmpty());
       assertEquals(1, notificationRows.inbox(TENANT, vinayak, 10).size());
+    }
+  }
+
+  /** The work log, leave, settings and the reminder claim (V6). */
+  @Nested
+  @DisplayName("work log and leave")
+  class WorkStorage {
+
+    private UUID person(String name) {
+      UUID id = UUID.randomUUID();
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(id, TENANT, id + "@azalio.io", name, false,
+                  Tenancy.UserStatus.ACTIVE, null, NOW),
+              "hash", null, null));
+      return id;
+    }
+
+    private UUID subModule(UUID projectId, String name) {
+      UUID id = UUID.randomUUID();
+      subModules.insert(
+          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, NOW));
+      return id;
+    }
+
+    @Test
+    @DisplayName("settings default until saved, then round-trip, leave types and days included")
+    void settings() {
+      UUID project = newProject();
+      assertEquals(Work.DEFAULT_LEAVE_TYPES, workRows.settings(project).leaveTypes());
+
+      workRows.saveSettings(
+          new Work.Settings(project, true, new java.math.BigDecimal("9.50"), 3, 2,
+              java.util.EnumSet.of(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.SATURDAY),
+              false, List.of("Leave", "WFH")),
+          "Paras", NOW);
+      workRows.saveSettings(
+          new Work.Settings(project, true, new java.math.BigDecimal("9.50"), 4, 2,
+              java.util.EnumSet.of(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.SATURDAY),
+              false, List.of("Leave", "WFH")),
+          "Paras", NOW);
+      Work.Settings read = workRows.settings(project);
+      assertTrue(read.hoursRequired());
+      assertEquals(0, new java.math.BigDecimal("9.5").compareTo(read.maxHoursPerDay()));
+      assertEquals(4, read.editWindowDays());
+      assertEquals("1,6", read.workingDaysWire());
+      assertEquals(List.of("Leave", "WFH"), read.leaveTypes());
+    }
+
+    @Test
+    @DisplayName("a log entry round-trips, updates, and arrives in the project read")
+    void logs() {
+      UUID project = newProject();
+      UUID sm = subModule(project, "LOG_" + UUID.randomUUID().toString().substring(0, 6));
+      UUID paras = person("Paras");
+      LocalDate day = LocalDate.of(2027, 1, 13);
+      UUID id = UUID.randomUUID();
+      workRows.insertLog(
+          new Work.Log(id, project, paras, sm, null, null, day, new java.math.BigDecimal("2.50"),
+              "Rules", null, NOW, null));
+
+      assertEquals(1, workRows.logsOn(project, paras, day).size());
+      Work.Log read = workRows.findLog(project, id).orElseThrow();
+      workRows.updateLog(read.edited(null, null, day.minusDays(1), null, "Rules, revised", "CIQ", NOW));
+      Work.Log updated = workRows.findLog(project, id).orElseThrow();
+      assertNull(updated.hours());
+      assertEquals("CIQ", updated.blocker());
+      assertEquals(day.minusDays(1), updated.workDate());
+      assertEquals(NOW, updated.updatedAt());
+
+      assertEquals(1, workRows.load(project, day.minusDays(30)).logs().size());
+      assertTrue(workRows.load(project, day).logs().isEmpty());
+
+      workRows.deleteLog(id);
+      assertTrue(workRows.findLog(project, id).isEmpty());
+    }
+
+    @Test
+    @DisplayName("the schema refuses hours out of range and inverted leave")
+    void constraints() {
+      UUID project = newProject();
+      UUID sm = subModule(project, "CK_" + UUID.randomUUID().toString().substring(0, 6));
+      UUID paras = person("Paras");
+      assertThrows(
+          Exception.class,
+          () -> workRows.insertLog(
+              new Work.Log(UUID.randomUUID(), project, paras, sm, null, null, LocalDate.of(2027, 1, 1),
+                  new java.math.BigDecimal("30"), "Too long", null, NOW, null)));
+      assertThrows(
+          Exception.class,
+          () -> workRows.insertLeave(
+              new Work.Leave(UUID.randomUUID(), project, paras, LocalDate.of(2027, 1, 5),
+                  LocalDate.of(2027, 1, 4), "Leave", false, "", "Paras", NOW)));
+    }
+
+    @Test
+    @DisplayName("leave and holidays round-trip; overlap finds only that person's")
+    void leave() {
+      UUID project = newProject();
+      UUID paras = person("Paras");
+      UUID dhruv = person("Dhruv");
+      LocalDate from = LocalDate.of(2027, 2, 1);
+      workRows.insertLeave(
+          new Work.Leave(UUID.randomUUID(), project, paras, from, from.plusDays(2), "Leave", false,
+              "", "Paras", NOW));
+      workRows.insertLeave(
+          new Work.Leave(UUID.randomUUID(), project, null, from.plusDays(1), from.plusDays(1),
+              "Holiday", false, "Republic day", "Paras", NOW));
+
+      assertEquals(1, workRows.leaveOverlapping(project, paras, from.plusDays(2), from.plusDays(5)).size());
+      assertTrue(workRows.leaveOverlapping(project, dhruv, from, from.plusDays(5)).isEmpty());
+      List<Work.Leave> all = workRows.load(project, from).leave();
+      assertEquals(2, all.size());
+      assertEquals(1, all.stream().filter(Work.Leave::isHoliday).count());
+      assertEquals(2, projects.load(TENANT, project).orElseThrow().work().leave().size());
+    }
+
+    @Test
+    @DisplayName("a reminder is claimed once per due date")
+    void reminderClaim() {
+      UUID project = newProject();
+      UUID id = UUID.randomUUID();
+      LocalDate due = LocalDate.of(2027, 3, 1);
+      ownerRows.insert(
+          new Owners.Owner(id, project, Scope.SUB_MODULE, UUID.randomUUID(), null, person("Paras"),
+              NOW, null, due, Owners.Status.NOT_STARTED, null, null, false));
+
+      assertTrue(ownerRows.claimReminder(id, io.mtms.application.port.OwnerRepository.Reminder.DUE, due));
+      assertFalse(ownerRows.claimReminder(id, io.mtms.application.port.OwnerRepository.Reminder.DUE, due));
+      assertTrue(ownerRows.claimReminder(id, io.mtms.application.port.OwnerRepository.Reminder.OVERDUE, due));
+      // A stale due date claims nothing.
+      assertFalse(ownerRows.claimReminder(id, io.mtms.application.port.OwnerRepository.Reminder.DUE, due.minusDays(1)));
+    }
+  }
+
+  @Nested
+  @DisplayName("process stages")
+  class ProcessStorage {
+
+    private UUID subModule(UUID projectId, String name) {
+      UUID id = UUID.randomUUID();
+      subModules.insert(
+          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, NOW));
+      return id;
+    }
+
+    private io.mtms.domain.model.Process.Stage stage(UUID projectId, String name, int order) {
+      io.mtms.domain.model.Process.Stage stage =
+          new io.mtms.domain.model.Process.Stage(
+              UUID.randomUUID(), projectId, name, "", null, order, null, NOW);
+      processRows.insertStage(stage);
+      return stage;
+    }
+
+    @Test
+    @DisplayName("stages round-trip in order; edits and archiving persist")
+    void stages() {
+      UUID project = newProject();
+      var b = stage(project, "MOP generation", 1);
+      var a = stage(project, "CIQ generation done", 0);
+      assertEquals(
+          List.of(a.id(), b.id()),
+          processRows.stages(project).stream().map(io.mtms.domain.model.Process.Stage::id).toList());
+
+      processRows.updateStage(b.edited("MOP done", "described", null).archived(NOW));
+      var read = processRows.findStage(project, b.id()).orElseThrow();
+      assertEquals("MOP done", read.name());
+      assertEquals("described", read.description());
+      assertTrue(read.isArchived());
+      assertEquals(List.of(a.id()),
+          projects.load(TENANT, project).orElseThrow().process().activeStages().stream()
+              .map(io.mtms.domain.model.Process.Stage::id).toList());
+    }
+
+    @Test
+    @DisplayName("progress upserts on (sub-module, stage) and loads with the project")
+    void progress() {
+      UUID project = newProject();
+      UUID sm = subModule(project, "PR_" + UUID.randomUUID().toString().substring(0, 6));
+      var stage = stage(project, "Validation YAML", 0);
+      var blank = io.mtms.domain.model.Process.Progress.blank(project, sm, stage.id());
+      LocalDate planned = LocalDate.of(2027, 4, 1);
+      processRows.saveProgress(
+          blank.with(io.mtms.domain.model.Process.Status.IN_PROGRESS, planned, null, null, "", "Paras", NOW));
+      processRows.saveProgress(
+          blank.with(io.mtms.domain.model.Process.Status.DONE, planned, planned.plusDays(2), "Asha",
+              "two days late", "Asha", NOW));
+
+      var read = processRows.findProgress(sm, stage.id()).orElseThrow();
+      assertEquals(io.mtms.domain.model.Process.Status.DONE, read.status());
+      assertEquals(planned, read.plannedDate());
+      assertEquals(planned.plusDays(2), read.doneDate());
+      assertEquals("Asha", read.doneBy());
+      assertEquals("two days late", read.note());
+      assertEquals(2, read.daysLate(LocalDate.of(2027, 5, 1)));
+      assertEquals(1, projects.load(TENANT, project).orElseThrow().process().progress().size());
+    }
+
+    @Test
+    @DisplayName("the schema refuses unknown statuses; deleting a sub-module takes its progress")
+    void constraints() {
+      UUID project = newProject();
+      UUID sm = subModule(project, "CK_" + UUID.randomUUID().toString().substring(0, 6));
+      var stage = stage(project, "Execution YAML", 0);
+      assertThrows(
+          Exception.class,
+          () -> jdbc.update(
+              "INSERT INTO process_progress (id, project_id, sub_module_id, stage_id, status) VALUES (?,?,?,?,?)",
+              UUID.randomUUID().toString(), project.toString(), sm.toString(), stage.id().toString(), "finished"));
+      processRows.saveProgress(io.mtms.domain.model.Process.Progress.blank(project, sm, stage.id()));
+      subModules.delete(sm);
+      assertTrue(processRows.findProgress(sm, stage.id()).isEmpty());
+    }
+
+    @Test
+    @DisplayName("renaming a sub-module is stored")
+    void rename() {
+      UUID project = newProject();
+      UUID sm = subModule(project, "RN_" + UUID.randomUUID().toString().substring(0, 6));
+      var before = subModules.find(project, sm).orElseThrow();
+      subModules.update(
+          new Modules.SubModule(sm, project, "SBC", "RENAMED_" + sm.toString().substring(0, 4), null,
+              null, null, null, null, before.createdAt()));
+      assertTrue(subModules.find(project, sm).orElseThrow().name().startsWith("RENAMED_"));
     }
   }
 }

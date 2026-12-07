@@ -36,6 +36,9 @@
   --color-accent-700: #416180;
   --color-accent-800: #2c455d;
   --color-accent-900: #1d2d3d;
+  /* Lateness only: overdue work and work due within a week. Used sparingly so it still means something. */
+  --color-danger: #b42318;
+  --color-warning: #b54708;
 
   /* Type */
   --font-heading: 'Barlow Condensed', 'Arial Narrow', 'Helvetica Neue', sans-serif;

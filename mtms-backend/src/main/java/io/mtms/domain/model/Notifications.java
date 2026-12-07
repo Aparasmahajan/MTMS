@@ -39,6 +39,12 @@ public final class Notifications {
     MENTION("mention"),
     STEP_BLOCKED("step.blocked"),
     STEP_READY("step.ready"),
+    /** You were assigned to a module, sub-module or sub-activity. */
+    ASSIGNED("assignment"),
+    /** Something you are assigned to is due on the next working day (or today). */
+    DUE("assignment.due"),
+    /** Something you are assigned to has passed its due date and is not done. Sent once. */
+    OVERDUE("assignment.overdue"),
     /**
      * Something about an account, addressed to the person who did it.
      *

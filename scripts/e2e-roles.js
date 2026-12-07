@@ -1,0 +1,579 @@
+// Every edit, as every role: allowed roles must succeed AND the change must be there on re-read;
+// denied roles must get 403 AND nothing may change. The snapshot each person receives must also
+// carry exactly their role's permissions, because that is what the screens disable controls from.
+//
+//   node scripts/e2e-roles.js            # against a running API on localhost:6011
+//
+// Why this exists. Everything else was checked signed in as an administrator, who holds every
+// permission, so a path that only breaks for somebody with less access never showed up.
+//
+// Needs an organisation administrator (or super admin) on a THROWAWAY database: it creates roles,
+// invites one user per role, adds columns, stages, a module and sub-modules, and leaves them
+// there. MTMS_E2E_EMAIL / MTMS_E2E_PASSWORD give the account; the defaults match what
+// deploy/bootstrap.sql creates.
+
+const BASE = process.env.MTMS_E2E_BASE ?? 'http://localhost:6011';
+const EMAIL = process.env.MTMS_E2E_EMAIL ?? 'you@yourcompany.com';
+const PASSWORD = process.env.MTMS_E2E_PASSWORD ?? 'localtest12345';
+const RUN = Date.now().toString(36);
+const MEMBER_PASSWORD = `e2e-${RUN}-password`;
+
+// The seeded roles, as Permissions.SEEDED_ROLES defines them. Admin is the account running this.
+const ALL = [
+  'project.view', 'project.create', 'project.members.manage', 'project.config',
+  'module.create', 'module.edit', 'module.clone', 'deliverable.update', 'assignment.manage',
+  'prod.confirm', 'fni.date', 'fni.signoff',
+  'defect.create', 'defect.transition', 'defect.assign',
+  'admin.users.manage', 'admin.roles.manage', 'admin.audit.view',
+];
+const ROLES = {
+  subadmin: ALL.filter((k) => k !== 'project.create' && k !== 'admin.roles.manage'),
+  release: [
+    'project.view', 'module.create', 'module.edit', 'module.clone', 'deliverable.update',
+    'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff', 'defect.create', 'defect.transition',
+    'defect.assign', 'admin.audit.view',
+  ],
+  devops: ['project.view', 'deliverable.update', 'prod.confirm', 'defect.create', 'defect.transition'],
+  dev: ['project.view', 'deliverable.update', 'defect.create', 'defect.transition'],
+  qa: ['project.view', 'deliverable.update', 'defect.create', 'defect.transition', 'defect.assign'],
+  viewer: ['project.view'],
+};
+
+const results = [];
+function check(label, ok, detail) {
+  results.push({ label, ok: Boolean(ok), ...(ok ? {} : { detail }) });
+  return Boolean(ok);
+}
+
+/** One signed-in person, with their own cookie jar. */
+class Session {
+  constructor(name) {
+    this.name = name;
+    this.cookie = '';
+  }
+
+  async raw(path, method = 'GET', body) {
+    const res = await fetch(BASE + path, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(this.cookie ? { cookie: this.cookie } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    for (const c of res.headers.getSetCookie?.() ?? []) {
+      const pair = c.split(';')[0];
+      const name = pair.split('=')[0];
+      this.cookie = [...this.cookie.split('; ').filter((x) => x && x.split('=')[0] !== name), pair].join('; ');
+    }
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {}
+    return { status: res.status, json, text };
+  }
+
+  async ok(label, path, method, body) {
+    const r = await this.raw(path, method, body);
+    if (r.status !== 200) {
+      throw new Error(`${this.name}: ${label} failed with ${r.status}: ${r.json?.error?.message ?? r.text.slice(0, 160)}`);
+    }
+    return r.json;
+  }
+
+  async snap() {
+    return (await this.ok('read snapshot', '/api/v1/snapshot')).data;
+  }
+}
+
+const subModuleNamed = (s, name) => s.sub_modules.find((m) => m.name === name);
+/** One person's assignment row on a sub-module, for one team (null = overall). */
+const assignment = (sm, roleId, userId) =>
+  sm?.owners.find((g) => (g.role_id ?? null) === roleId)?.people.find((p) => p.user_id === userId);
+const cell = (sm, key) => sm?.cells.find((c) => c.column_key === key)?.status ?? '';
+const stageCount = (s) => s.config.stages.length;
+
+// Mirrors StatusVocabulary.stageIndex, so the pipeline bucket can be checked independently.
+function expectedStage(percent, count) {
+  if (count <= 1) return 0;
+  if (percent === 100) return count - 1;
+  return Math.min(count - 2, Math.floor(percent / (100 / (count - 1))));
+}
+
+/**
+ * One edit, tried by one person.
+ *
+ * @param attempt sends the request.
+ * @param changed reads a fresh snapshot (as the admin) and says whether the edit landed.
+ */
+async function trial(who, role, label, allowed, attempt, changed) {
+  const r = await attempt(who);
+  const landed = await changed();
+  const tag = `${role} · ${label}`;
+  if (allowed) {
+    check(`${tag} · allowed`, r.status === 200, `expected 200, got ${r.status}: ${r.json?.error?.message ?? r.text.slice(0, 120)}`);
+    check(`${tag} · change visible on re-read`, landed, 'the call answered but the change is not there');
+  } else {
+    check(`${tag} · refused`, r.status === 403, `expected 403, got ${r.status}: ${r.json?.error?.message ?? r.text.slice(0, 120)}`);
+    check(`${tag} · nothing changed`, !landed, 'refused, yet the change is there');
+    check(`${tag} · refusal says why`, (r.json?.error?.message ?? '').length > 10, 'no reason given');
+  }
+}
+
+async function main() {
+  const admin = new Session('admin');
+  await admin.ok('sign in', '/api/v1/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
+  let s = await admin.snap();
+  const projectId = s.project.id;
+  const adminUserId = s.me.user_id;
+
+  // --- A project worth editing --------------------------------------------------------------
+  const MODULE = `E2E${RUN.toUpperCase()}`;
+  const COL = `ciq_${RUN}`;
+  const FNI = 'fni';
+  await admin.ok('add module', '/api/v1/config/lists', 'POST', { list: 'modules', action: 'add', value: MODULE });
+  for (const stage of ['Planned', 'In lab', 'Ready']) {
+    if (!s.config.stages.some((st) => st.label === stage)) {
+      await admin.ok('add stage', '/api/v1/config/lists', 'POST', { list: 'stages', action: 'add', value: stage });
+    }
+  }
+  await admin.ok('add column', '/api/v1/config/columns', 'POST', {
+    key: COL, label: `CIQ${RUN.slice(-3)}`, full: 'CIQ received', allowed: ['notcreated', 'created'], counts: true,
+  });
+  s = await admin.snap();
+  if (!s.config.columns.some((c) => c.key === FNI)) {
+    await admin.ok('add FNI column', '/api/v1/config/columns', 'POST', {
+      key: FNI, label: 'FNI', full: 'FNI final submission', allowed: ['pending', 'completed'], counts: true,
+    });
+  }
+
+  // --- One person per role --------------------------------------------------------------------
+  const people = {};
+  for (const [key, permissions] of Object.entries(ROLES)) {
+    const name = `E2E ${key} ${RUN}`;
+    await admin.ok('create role', '/api/v1/roles', 'POST', { name, note: 'e2e' });
+    const role = (await admin.snap()).roles.find((r) => r.name === name);
+    for (const permission of permissions) {
+      await admin.ok(`grant ${permission}`, `/api/v1/roles/${role.id}/grants`, 'PATCH', { permission, granted: true });
+    }
+    const email = `e2e-${key}-${RUN}@example.test`;
+    const invited = await admin.ok('invite', '/api/v1/invitations', 'POST', {
+      email, display_name: `E2E ${key}`, role_id: role.id, org_wide: false, project_id: projectId,
+    });
+    const token = new URL(invited.meta.accept_url).searchParams.get('token');
+    const person = new Session(key);
+    await person.ok('accept invitation', '/api/v1/auth/accept-invite', 'POST', { token, password: MEMBER_PASSWORD });
+    await person.ok('open project', '/api/v1/projects/select', 'POST', { project_id: projectId });
+    people[key] = { session: person, roleId: role.id, permissions, userId: (await person.snap()).me.user_id };
+
+    const mine = await person.snap();
+    const held = [...mine.me.permissions].sort();
+    check(
+      `${key} · snapshot carries exactly the role's permissions`,
+      JSON.stringify(held) === JSON.stringify([...permissions].sort()),
+      `got ${held.join(', ')}`,
+    );
+  }
+
+  // --- The matrix of edits --------------------------------------------------------------------
+  for (const [key, { session, roleId, permissions, userId }] of Object.entries(people)) {
+    const can = (p) => permissions.includes(p);
+    const SM = `SM-${key}-${RUN}`;
+    await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: SM });
+    const smId = () => admin.snap().then((x) => subModuleNamed(x, SM).id);
+    const id = await smId();
+
+    // Cells: deliverable.update.
+    await trial(session, key, 'tick a deliverable', can('deliverable.update'),
+      (p) => p.raw('/api/v1/cells', 'PATCH', { sub_module_id: id, sub_activity_id: null, column_key: COL }),
+      async () => cell(subModuleNamed(await admin.snap(), SM), COL) !== '');
+
+    // Pipeline: the stage must follow readiness, whoever made the change.
+    {
+      const x = await admin.snap();
+      const sm = subModuleNamed(x, SM);
+      check(`${key} · pipeline stage follows readiness`,
+        sm.stage_index === expectedStage(sm.readiness, stageCount(x)),
+        `readiness ${sm.readiness}% with ${stageCount(x)} stages put it in stage ${sm.stage_index}`);
+    }
+
+    // Target date: fni.date.
+    const date = '2027-01-15';
+    await trial(session, key, 'set the target date', can('fni.date'),
+      (p) => p.raw(`/api/v1/sub-modules/${id}`, 'PATCH', { fni_target_date: date }),
+      async () => subModuleNamed(await admin.snap(), SM).fni_target_date === date);
+
+    // Assignments: adding people and setting dates need assignment.manage; the person assigned
+    // may always move their own status, and nobody else's without the permission.
+    await trial(session, key, 'assign people', can('assignment.manage'),
+      (p) => p.raw('/api/v1/owners', 'POST', {
+        scope_type: 'sub_module', scope_id: id, role_id: roleId, user_id: userId, due_date: '2027-01-10',
+      }),
+      async () => !!assignment(subModuleNamed(await admin.snap(), SM), roleId, userId));
+    if (!assignment(subModuleNamed(await admin.snap(), SM), roleId, userId)) {
+      await admin.ok('assign', '/api/v1/owners', 'POST', {
+        scope_type: 'sub_module', scope_id: id, role_id: roleId, user_id: userId, due_date: '2027-01-10',
+      });
+    }
+    await admin.ok('assign admin', '/api/v1/owners', 'POST', {
+      scope_type: 'sub_module', scope_id: id, role_id: null, user_id: adminUserId,
+    });
+    const mineRow = assignment(subModuleNamed(await admin.snap(), SM), roleId, userId);
+    const adminRow = assignment(subModuleNamed(await admin.snap(), SM), null, adminUserId);
+    {
+      const work = (await session.snap()).my_work.find((w) => w.owner_id === mineRow.owner_id);
+      check(`${key} · assignment shows in their My work`, work && work.due_date === '2027-01-10' && work.team.length > 0,
+        `got ${JSON.stringify(work)}`);
+    }
+    await trial(session, key, 'move their own status', true,
+      (p) => p.raw(`/api/v1/owners/${mineRow.owner_id}`, 'PATCH', { status: 'active' }),
+      async () => assignment(subModuleNamed(await admin.snap(), SM), roleId, userId).status === 'active');
+    {
+      const row = assignment(subModuleNamed(await admin.snap(), SM), roleId, userId);
+      check(`${key} · starting stamps started_at`, !!row.started_at && !row.finished_at, JSON.stringify(row));
+    }
+    await trial(session, key, 'move their own due date', can('assignment.manage'),
+      (p) => p.raw(`/api/v1/owners/${mineRow.owner_id}`, 'PATCH', { due_date: '2027-02-01' }),
+      async () => assignment(subModuleNamed(await admin.snap(), SM), roleId, userId).due_date === '2027-02-01');
+    await trial(session, key, "move somebody else's status", can('assignment.manage'),
+      (p) => p.raw(`/api/v1/owners/${adminRow.owner_id}`, 'PATCH', { status: 'done' }),
+      async () => assignment(subModuleNamed(await admin.snap(), SM), null, adminUserId).status === 'done');
+    await trial(session, key, 'unassign somebody', can('assignment.manage'),
+      (p) => p.raw(`/api/v1/owners/${adminRow.owner_id}`, 'DELETE'),
+      async () => !assignment(subModuleNamed(await admin.snap(), SM), null, adminUserId));
+    {
+      const r = await admin.raw(`/api/v1/owners/${mineRow.owner_id}`, 'PATCH', { planned_start: '2027-03-01' });
+      check(`${key} · a start after the due date is refused`, r.status === 422, `got ${r.status}`);
+    }
+
+    // Work log: anyone assigned may log on it; elsewhere only with assignment.manage. Entries
+    // are visible to their author and to people who assign work.
+    const SUMMARY = `E2E work ${key} ${RUN}`;
+    await trial(session, key, 'log work on their own assignment', true,
+      (p) => p.raw('/api/v1/work-logs', 'POST', { sub_module_id: id, hours: 2, summary: SUMMARY }),
+      async () => (await admin.snap()).work.logs.some((l) => l.summary === SUMMARY));
+    {
+      const OTHER_SM = `UNASSIGNED-${key}-${RUN}`;
+      await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: OTHER_SM });
+      const otherId = subModuleNamed(await admin.snap(), OTHER_SM).id;
+      const ELSEWHERE = `E2E elsewhere ${key} ${RUN}`;
+      await trial(session, key, 'log work on something not assigned to them', can('assignment.manage'),
+        (p) => p.raw('/api/v1/work-logs', 'POST', { sub_module_id: otherId, summary: ELSEWHERE }),
+        async () => (await admin.snap()).work.logs.some((l) => l.summary === ELSEWHERE));
+    }
+    {
+      const mine = await session.snap();
+      const others = mine.work.logs.filter((l) => !l.mine);
+      check(`${key} · sees others' work log only with assignment.manage`,
+        can('assignment.manage') ? mine.work.sees_all_logs : !mine.work.sees_all_logs && others.length === 0,
+        `sees_all_logs=${mine.work.sees_all_logs}, others=${others.length}`);
+      const own = mine.work.logs.find((l) => l.summary === SUMMARY);
+      check(`${key} · logging started their assignment`,
+        assignment(subModuleNamed(mine, SM), roleId, userId)?.status === 'active', 'status not active');
+      const r = await session.raw(`/api/v1/work-logs/${own.id}`, 'PATCH', { summary: `${SUMMARY} (edited)`, hours: 3 });
+      check(`${key} · edits their own entry`, r.status === 200, `got ${r.status}`);
+      const tooMuch = await session.raw('/api/v1/work-logs', 'POST', { sub_module_id: id, hours: 11, summary: 'too much' });
+      check(`${key} · the daily hours limit holds`, tooMuch.status === 422, `got ${tooMuch.status}`);
+    }
+
+    // Leave: their own (members may by default); somebody else's only with assignment.manage.
+    const day = `2027-0${(Object.keys(people).indexOf(key) % 8) + 1}-1${Object.keys(people).indexOf(key)}`;
+    await trial(session, key, 'record their own leave', true,
+      (p) => p.raw('/api/v1/leave', 'POST', { start_date: day, end_date: day, leave_type: 'Leave' }),
+      async () => (await admin.snap()).work.leave.some((l) => l.user_id === userId && l.start_date === day));
+    await trial(session, key, "record somebody else's leave", can('assignment.manage'),
+      (p) => p.raw('/api/v1/leave', 'POST', { user_id: adminUserId, start_date: day, end_date: day, leave_type: 'Sick' }),
+      async () => (await admin.snap()).work.leave.some((l) => l.user_id === adminUserId && l.start_date === day));
+    {
+      const x = await admin.snap();
+      const theirs = x.work.leave.find((l) => l.user_id === adminUserId && l.start_date === day);
+      if (theirs) await admin.ok('remove leave', `/api/v1/leave/${theirs.id}`, 'DELETE');
+    }
+
+    // Sub-activities: module.edit.
+    await trial(session, key, 'add a sub-activity', can('module.edit'),
+      (p) => p.raw(`/api/v1/sub-modules/${id}/sub-activities`, 'POST', { name: `part-${key}` }),
+      async () => subModuleNamed(await admin.snap(), SM).sub_activities.some((a) => a.name === `part-${key}`));
+    // Take it away again so the row is not a roll-up for what follows.
+    {
+      const sub = subModuleNamed(await admin.snap(), SM).sub_activities[0];
+      if (sub) await admin.ok('remove sub-activity', `/api/v1/sub-modules/${id}/sub-activities/${sub.id}`, 'DELETE');
+    }
+
+    // Create a sub-module: module.create.
+    const NEW = `NEW-${key}-${RUN}`;
+    await trial(session, key, 'create a sub-module', can('module.create'),
+      (p) => p.raw('/api/v1/sub-modules', 'POST', { module_name: MODULE, name: NEW }),
+      async () => !!subModuleNamed(await admin.snap(), NEW));
+
+    // Confirm loaded in prod: prod.confirm. Sets every counted column to done.
+    await trial(session, key, 'confirm loaded in prod', can('prod.confirm'),
+      (p) => p.raw(`/api/v1/sub-modules/${id}/confirm-prod`, 'POST'),
+      async () => subModuleNamed(await admin.snap(), SM).readiness === 100);
+    // Make sure it is at 100% for the sign-off, whatever happened above.
+    await admin.ok('confirm prod', `/api/v1/sub-modules/${id}/confirm-prod`, 'POST');
+    {
+      const x = await admin.snap();
+      const sm = subModuleNamed(x, SM);
+      check(`${key} · a finished sub-module reaches the last stage`,
+        sm.readiness === 100 && sm.stage_index === stageCount(x) - 1,
+        `readiness ${sm.readiness}%, stage ${sm.stage_index} of ${stageCount(x)}`);
+    }
+
+    // FNI sign-off: fni.signoff.
+    await trial(session, key, 'sign off FNI', can('fni.signoff'),
+      (p) => p.raw(`/api/v1/sub-modules/${id}/fni`, 'POST', { close: true }),
+      async () => subModuleNamed(await admin.snap(), SM).closed === true);
+    // A closed sub-module refuses cell edits from everyone.
+    if (subModuleNamed(await admin.snap(), SM).closed) {
+      const r = await admin.raw('/api/v1/cells', 'PATCH', { sub_module_id: id, sub_activity_id: null, column_key: COL });
+      check(`${key} · a closed sub-module refuses edits`, r.status === 400, `got ${r.status}`);
+      await admin.ok('reopen', `/api/v1/sub-modules/${id}/fni`, 'POST', { close: false });
+    }
+
+    // Pipeline stages themselves: project.config.
+    const STAGE = `Stage ${key} ${RUN}`;
+    await trial(session, key, 'add a pipeline stage', can('project.config'),
+      (p) => p.raw('/api/v1/config/lists', 'POST', { list: 'stages', action: 'add', value: STAGE }),
+      async () => (await admin.snap()).config.stages.some((st) => st.label === STAGE));
+    if ((await admin.snap()).config.stages.some((st) => st.label === STAGE)) {
+      await admin.ok('remove stage', '/api/v1/config/lists', 'POST', { list: 'stages', action: 'remove', value: STAGE });
+    }
+
+    // Checklist: anyone may tick a step gated to their own role; a step gated to another role
+    // only with project.config, and then it is recorded as an override.
+    const OWN = `Own step ${key} ${RUN}`;
+    const OTHER = `Other step ${key} ${RUN}`;
+    const otherRole = people[key === 'viewer' ? 'dev' : 'viewer'].roleId;
+    await admin.ok('step', '/api/v1/steps/library', 'POST', { name: OWN, description: '', role_ids: [roleId] });
+    await admin.ok('step', '/api/v1/steps/library', 'POST', { name: OTHER, description: '', role_ids: [otherRole] });
+    const lib = (await admin.snap()).step_library;
+    await admin.ok('checklist', '/api/v1/steps/lists', 'POST', {
+      scope_type: 'sub_module', scope_id: id, name: `List ${key}`, enforce_order: false,
+      step_ids: [lib.find((d) => d.name === OWN).id, lib.find((d) => d.name === OTHER).id],
+    });
+    const entries = async () => subModuleNamed(await admin.snap(), SM).step_lists.find((l) => l.name === `List ${key}`).entries;
+    const [own, other] = await entries();
+    await trial(session, key, 'tick a step gated to their own role', true,
+      (p) => p.raw(`/api/v1/steps/entries/${own.id}`, 'PATCH', { state: 'done' }),
+      async () => (await entries()).find((e) => e.id === own.id).state === 'done');
+    await trial(session, key, "tick a step gated to another role", can('project.config'),
+      (p) => p.raw(`/api/v1/steps/entries/${other.id}`, 'PATCH', { state: 'done' }),
+      async () => (await entries()).find((e) => e.id === other.id).state === 'done');
+    // What the screen is told must agree with what the server just did.
+    {
+      const mine = subModuleNamed(await session.snap(), SM).step_lists.find((l) => l.name === `List ${key}`).entries;
+      const shown = mine.find((e) => e.id === other.id);
+      check(`${key} · checklist control matches the server`,
+        shown.can_tick === can('project.config') || shown.state === 'done',
+        `can_tick=${shown.can_tick}`);
+    }
+
+    // Defects: defect.create.
+    const DESC = `E2E defect ${key} ${RUN}`;
+    await trial(session, key, 'log a defect', can('defect.create'),
+      (p) => p.raw('/api/v1/defects', 'POST', { sub_module_id: id, phase: 'Staging test', severity: 'Low', description: DESC }),
+      async () => (await admin.snap()).defects.some((d) => d.description === DESC));
+  }
+
+  // --- Work settings: assignment.manage; hours become mandatory ---------------------------------
+  {
+    const settings = (await admin.snap()).work.settings;
+    const body = { ...settings, hours_required: true };
+    for (const [key, { session, permissions }] of Object.entries(people)) {
+      await trial(session, key, 'change work log settings', permissions.includes('assignment.manage'),
+        (p) => p.raw('/api/v1/work-settings', 'PATCH', body),
+        async () => (await admin.snap()).work.settings.hours_required === true);
+      if ((await admin.snap()).work.settings.hours_required) {
+        await admin.ok('reset settings', '/api/v1/work-settings', 'PATCH', settings);
+      }
+    }
+    await admin.ok('require hours', '/api/v1/work-settings', 'PATCH', body);
+    const smId = subModuleNamed(await admin.snap(), `SM-dev-${RUN}`).id;
+    const noHours = await people.dev.session.raw('/api/v1/work-logs', 'POST', { sub_module_id: smId, summary: 'no hours' });
+    check('settings · hours required refuses an entry without hours', noHours.status === 422, `got ${noHours.status}`);
+    await admin.ok('reset settings', '/api/v1/work-settings', 'PATCH', settings);
+  }
+
+  // --- Reminders: only when the API runs the job every few seconds (MTMS_E2E_REMINDERS=1) -------
+  if (process.env.MTMS_E2E_REMINDERS === '1') {
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const smId = subModuleNamed(await admin.snap(), `SM-qa-${RUN}`).id;
+    const row = assignment(subModuleNamed(await admin.snap(), `SM-qa-${RUN}`), people.qa.roleId, people.qa.userId);
+    await admin.ok('due tomorrow', `/api/v1/owners/${row.owner_id}`, 'PATCH', { due_date: tomorrow, status: 'active' });
+    let got = null;
+    for (let i = 0; i < 20 && !got; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      got = (await people.qa.session.snap()).notifications.find((n) => n.kind === 'assignment.due' && n.link === `/sub-modules/${smId}`);
+    }
+    check('reminders · the daily job tells the assignee their work is due', !!got, 'no assignment.due notification arrived');
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    const count = (await people.qa.session.snap()).notifications.filter((n) => n.kind === 'assignment.due' && n.link === `/sub-modules/${smId}`).length;
+    check('reminders · sent once, however often the job runs', count === 1, `got ${count}`);
+  }
+
+  // --- Cascade: a module assignment reaches sub-modules created afterwards ---------------------
+  {
+    const moduleId = (await admin.snap()).config.modules.find((m) => m.name === MODULE).id;
+    await admin.ok('assign on module', '/api/v1/owners', 'POST', {
+      scope_type: 'module', scope_id: moduleId, role_id: people.dev.roleId, user_id: people.dev.userId,
+      due_date: '2027-04-30', cascade: true,
+    });
+    const LATE = `LATE-${RUN}`;
+    await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: LATE });
+    const copied = assignment(subModuleNamed(await admin.snap(), LATE), people.dev.roleId, people.dev.userId);
+    check('cascade · a new sub-module gets the module assignment', copied && copied.due_date === '2027-04-30',
+      JSON.stringify(copied));
+    const earlier = assignment(subModuleNamed(await admin.snap(), `SM-dev-${RUN}`), people.dev.roleId, people.dev.userId);
+    check('cascade · an existing sub-module keeps its own row', !!earlier, 'missing');
+  }
+
+
+  // --- Process stages: defined with project.config; planned with assignment.manage; marked by the
+  // stage's team, or by people on the sub-module (or with deliverable.update) when it has none. ---
+  {
+    const stageOf = (sm, name) => sm?.process?.find((st) => st.name === name);
+    for (const [key, { session, permissions }] of Object.entries(people)) {
+      const NAME = `Stage ${key} ${RUN}`;
+      await trial(session, key, 'add a process stage', permissions.includes('project.config'),
+        (p) => p.raw('/api/v1/process/stages', 'POST', { name: NAME }),
+        async () => (await admin.snap()).config.process_stages.some((st) => st.name === NAME));
+      const made = (await admin.snap()).config.process_stages.find((st) => st.name === NAME);
+      if (made) await admin.ok('archive stage', `/api/v1/process/stages/${made.id}`, 'PATCH', { archived: true });
+    }
+    const OPEN = `Development started ${RUN}`;
+    const GATED = `Requirement done by QA ${RUN}`;
+    await admin.ok('open stage', '/api/v1/process/stages', 'POST', { name: OPEN });
+    await admin.ok('gated stage', '/api/v1/process/stages', 'POST', { name: GATED, role_id: people.qa.roleId });
+    {
+      const x = await admin.snap();
+      const configured = x.config.process_stages.filter((st) => !st.archived);
+      const sm = subModuleNamed(x, `SM-dev-${RUN}`);
+      check('process · every sub-module carries the active stages, in order',
+        JSON.stringify(sm.process.map((st) => st.name)) === JSON.stringify(configured.map((st) => st.name)),
+        `${sm.process.map((st) => st.name)} vs ${configured.map((st) => st.name)}`);
+      check('process · archived stages are not on sub-modules',
+        !sm.process.some((st) => st.name.startsWith('Stage ')), 'an archived stage is showing');
+      const dup = await admin.raw('/api/v1/process/stages', 'POST', { name: OPEN.toUpperCase() });
+      check('process · stage names are unique', dup.status === 409, `got ${dup.status}`);
+      const order = configured.map((st) => st.id).reverse();
+      await admin.ok('reorder', '/api/v1/process/stages/order', 'POST', { stage_ids: order });
+      const after = (await admin.snap()).config.process_stages.filter((st) => !st.archived).map((st) => st.id);
+      check('process · stages reorder', JSON.stringify(after) === JSON.stringify(order), 'order did not stick');
+      const partial = await admin.raw('/api/v1/process/stages/order', 'POST', { stage_ids: order.slice(1) });
+      check('process · a partial reorder is refused', partial.status === 422, `got ${partial.status}`);
+    }
+    for (const [key, { session, permissions }] of Object.entries(people)) {
+      const can = (p) => permissions.includes(p);
+      const SM = `SM-${key}-${RUN}`;
+      const OTHER_SM = `UNASSIGNED-${key}-${RUN}`;
+      const read = async (name, stage) => stageOf(subModuleNamed(await admin.snap(), name), stage);
+      const ids = async (name, stage) => {
+        const x = await admin.snap();
+        const sm = subModuleNamed(x, name);
+        return { sm: sm.id, stage: stageOf(sm, stage).stage_id };
+      };
+      {
+        const shown = stageOf(subModuleNamed(await session.snap(), SM), OPEN);
+        check(`${key} · told they may mark an open stage on their own work`, shown?.can_mark === true, JSON.stringify(shown));
+        const gated = stageOf(subModuleNamed(await session.snap(), SM), GATED);
+        check(`${key} · told whether they may mark a team's stage`,
+          gated?.can_mark === (key === 'qa' || can('assignment.manage')), JSON.stringify(gated));
+      }
+      let t = await ids(SM, OPEN);
+      await trial(session, key, 'mark an open stage on their own sub-module', true,
+        (p) => p.raw(`/api/v1/sub-modules/${t.sm}/process/${t.stage}`, 'PATCH', { status: 'in_progress' }),
+        async () => (await read(SM, OPEN)).status === 'in_progress');
+      t = await ids(SM, GATED);
+      await trial(session, key, "mark a stage gated to QA", key === 'qa' || can('assignment.manage'),
+        (p) => p.raw(`/api/v1/sub-modules/${t.sm}/process/${t.stage}`, 'PATCH', { status: 'done' }),
+        async () => (await read(SM, GATED)).status === 'done');
+      t = await ids(SM, OPEN);
+      await trial(session, key, 'plan a stage date', can('assignment.manage'),
+        (p) => p.raw(`/api/v1/sub-modules/${t.sm}/process/${t.stage}`, 'PATCH', { planned_date: '2027-06-01' }),
+        async () => (await read(SM, OPEN)).planned_date === '2027-06-01');
+      t = await ids(OTHER_SM, OPEN);
+      await trial(session, key, 'mark a stage on a sub-module not theirs',
+        can('deliverable.update') || can('assignment.manage'),
+        (p) => p.raw(`/api/v1/sub-modules/${t.sm}/process/${t.stage}`, 'PATCH', { status: 'in_progress' }),
+        async () => (await read(OTHER_SM, OPEN)).status === 'in_progress');
+    }
+    {
+      const x = await admin.snap();
+      const sm = subModuleNamed(x, `SM-dev-${RUN}`);
+      const stage = stageOf(sm, OPEN).stage_id;
+      const past = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+      const future = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      await admin.ok('plan in the past', `/api/v1/sub-modules/${sm.id}/process/${stage}`, 'PATCH', { planned_date: past });
+      const late = stageOf(subModuleNamed(await admin.snap(), `SM-dev-${RUN}`), OPEN);
+      check('process · an open stage past its plan is late', late.days_late === 5, JSON.stringify(late));
+      const ahead = await admin.raw(`/api/v1/sub-modules/${sm.id}/process/${stage}`, 'PATCH', { status: 'done', done_date: future });
+      check('process · a done date in the future is refused', ahead.status === 422, `got ${ahead.status}`);
+      await admin.ok('done', `/api/v1/sub-modules/${sm.id}/process/${stage}`, 'PATCH', { status: 'done' });
+      const finished = stageOf(subModuleNamed(await admin.snap(), `SM-dev-${RUN}`), OPEN);
+      check('process · marking done stamps today and who',
+        finished.done_date === new Date().toISOString().slice(0, 10) && !!finished.done_by && finished.days_late === 5,
+        JSON.stringify(finished));
+      const audited = (await admin.snap()).audit.some((a) => a.label === 'PROCESS' && a.sub_module_id === sm.id);
+      check('process · changes reach the timeline', audited, 'no PROCESS audit entry');
+      const bad = await admin.raw(`/api/v1/sub-modules/${sm.id}/process/${stage}`, 'PATCH', { status: 'finished' });
+      check('process · an unknown status is refused', bad.status === 422, `got ${bad.status}`);
+    }
+  }
+
+  // --- Renaming a sub-module: module.edit; names stay unique on a module -----------------------
+  for (const [key, { session, permissions }] of Object.entries(people)) {
+    const FROM = `RN-${key}-${RUN}`;
+    const TO = `RENAMED-${key}-${RUN}`;
+    await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: FROM });
+    const id = subModuleNamed(await admin.snap(), FROM).id;
+    await trial(session, key, 'rename a sub-module', permissions.includes('module.edit'),
+      (p) => p.raw(`/api/v1/sub-modules/${id}`, 'PATCH', { name: TO }),
+      async () => (await admin.snap()).sub_modules.find((m) => m.id === id).name === TO);
+  }
+  {
+    const id = subModuleNamed(await admin.snap(), `RN-viewer-${RUN}`).id;
+    const clash = await admin.raw(`/api/v1/sub-modules/${id}`, 'PATCH', { name: `SM-dev-${RUN}` });
+    check('rename · a name already on the module is refused', clash.status === 409, `got ${clash.status}`);
+    const blank = await admin.raw(`/api/v1/sub-modules/${id}`, 'PATCH', { name: '   ' });
+    check('rename · a blank name is refused', blank.status === 422, `got ${blank.status}`);
+  }
+
+  // --- Sub-activity deliverables and assignments, from the sub-module screen --------------------
+  {
+    const SM = `SM-dev-${RUN}`;
+    const smId = subModuleNamed(await admin.snap(), SM).id;
+    await admin.ok('add part', `/api/v1/sub-modules/${smId}/sub-activities`, 'POST', { name: 'Creation' });
+    await admin.ok('add part', `/api/v1/sub-modules/${smId}/sub-activities`, 'POST', { name: 'Deletion' });
+    const parts = subModuleNamed(await admin.snap(), SM).sub_activities;
+    const deletion = parts.find((a) => a.name === 'Deletion');
+    for (const [key, { session, permissions }] of Object.entries(people)) {
+      const status = key.length % 2 ? 'created' : 'notcreated';
+      await admin.ok('reset', '/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: deletion.id, column_key: COL, status: status === 'created' ? 'notcreated' : 'created' });
+      await trial(session, key, 'set a sub-activity deliverable to a chosen status', permissions.includes('deliverable.update'),
+        (p) => p.raw('/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: deletion.id, column_key: COL, status }),
+        async () => cell(subModuleNamed(await admin.snap(), SM).sub_activities.find((a) => a.id === deletion.id), COL) === status);
+    }
+    const off = await admin.raw('/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: deletion.id, column_key: COL, status: 'prod' });
+    check('deliverables · a status the column does not allow is refused', off.status === 422 || off.status === 400, `got ${off.status}`);
+    const rolled = subModuleNamed(await admin.snap(), SM).cells.find((c) => c.column_key === COL);
+    check('deliverables · the sub-module row is a roll-up of its parts', rolled.rolled_up && rolled.sub_activity_count === 2, JSON.stringify(rolled));
+    await admin.ok('assign on part', '/api/v1/owners', 'POST', {
+      scope_type: 'sub_activity', scope_id: deletion.id, role_id: people.dev.roleId, user_id: people.dev.userId,
+      planned_start: '2027-05-01', due_date: '2027-05-20',
+    });
+    const row = assignment(subModuleNamed(await admin.snap(), SM).sub_activities.find((a) => a.id === deletion.id), people.dev.roleId, people.dev.userId);
+    check('deliverables · a sub-activity carries its own dates', row?.due_date === '2027-05-20' && row?.planned_start === '2027-05-01', JSON.stringify(row));
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.label}${r.ok ? '' : ` — ${r.detail}`}`);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(2);
+});

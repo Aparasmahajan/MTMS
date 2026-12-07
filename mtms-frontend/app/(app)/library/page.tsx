@@ -17,7 +17,7 @@ import type { Snapshot } from '@/lib/shared/views';
  * "add to the library" checkbox only makes sense next to the catalogue it adds to.
  */
 export default function LibraryPage() {
-  const { snapshot, apply, can, reasonFor, setNotice } = useTracker();
+  const { snapshot, apply, can, reasonFor, setNotice, words } = useTracker();
   const router = useRouter();
   const canClone = can('module.clone');
   const canCreate = can('module.create');
@@ -120,7 +120,7 @@ export default function LibraryPage() {
             disabled={!canCreate || working}
             title={canCreate ? undefined : reasonFor('module.create')}
           >
-            Create module
+            {working ? 'Creating…' : `Create ${words.subModule.lower}`}
           </button>
         </form>
         <div style={{ marginTop: 'var(--space-3)', fontSize: 12, color: 'var(--color-neutral-700)', textWrap: 'pretty' }}>

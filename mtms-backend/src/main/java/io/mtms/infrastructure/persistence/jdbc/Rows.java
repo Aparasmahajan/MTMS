@@ -401,7 +401,13 @@ final class Rows {
               // null = the overall owner, as opposed to a team's
               Sql.uuid(rs, "role_id"),
               Sql.uuid(rs, "user_id"),
-              Sql.instant(rs, "created_at"));
+              Sql.instant(rs, "created_at"),
+              Sql.date(rs, "planned_start"),
+              Sql.date(rs, "due_date"),
+              Owners.Status.fromWire(rs.getString("status")),
+              Sql.instant(rs, "started_at"),
+              Sql.instant(rs, "finished_at"),
+              rs.getBoolean("cascade_down"));
 
   // --- Steps -----------------------------------------------------------------
   //
@@ -439,7 +445,8 @@ final class Rows {
               Sql.uuid(rs, "id"),
               Sql.uuid(rs, "step_list_id"),
               Sql.uuid(rs, "step_definition_id"),
-              rs.getInt("order_index"));
+              rs.getInt("order_index"),
+              Sql.instant(rs, "created_at"));
 
   static final RowMapper<Steps.Progress> STEP_PROGRESS =
       (rs, n) ->

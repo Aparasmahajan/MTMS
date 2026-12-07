@@ -10,6 +10,7 @@ import io.mtms.domain.model.Owners;
 import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Steps;
 import io.mtms.domain.model.Tenancy;
+import io.mtms.domain.model.Work;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,6 +59,15 @@ public class InMemoryDatabase {
   public final List<Owners.Owner> owners = new CopyOnWriteArrayList<>();
   public final List<Notifications.Notification> notifications = new CopyOnWriteArrayList<>();
 
+  public final List<Work.Log> workLogs = new CopyOnWriteArrayList<>();
+  public final List<Work.Leave> leave = new CopyOnWriteArrayList<>();
+  public final Map<UUID, Work.Settings> workSettings = new ConcurrentHashMap<>();
+  public final List<io.mtms.domain.model.Process.Stage> processStages = new CopyOnWriteArrayList<>();
+  public final List<io.mtms.domain.model.Process.Progress> processProgress =
+      new CopyOnWriteArrayList<>();
+  /** Owner id → the due date a reminder of each kind was last claimed for. */
+  public final Map<String, java.time.LocalDate> reminders = new ConcurrentHashMap<>();
+
   public final List<Discussions.Thread> threads = new CopyOnWriteArrayList<>();
   public final List<Discussions.Comment> threadComments = new CopyOnWriteArrayList<>();
   public final List<Discussions.Mention> mentions = new CopyOnWriteArrayList<>();
@@ -95,12 +105,14 @@ public class InMemoryDatabase {
     List.of(
             tenants, users, roles, memberships, invitations, refreshTokens,
             projects, columns, subModules, subActivities, cells, links, runs, library,
-            owners, notifications, threads, threadComments, mentions,
+            owners, notifications, workLogs, leave, processStages, processProgress, threads, threadComments, mentions,
             stepDefinitions, stepLists, stepEntries, stepProgress, stepEvents, stepComments,
             defects, audit, platformAudit, events,
             driftDeliverables, driftObservations, driftReports, driftPromotions)
         .forEach(List::clear);
     configs.clear();
+    workSettings.clear();
+    reminders.clear();
     revisions.clear();
   }
 }

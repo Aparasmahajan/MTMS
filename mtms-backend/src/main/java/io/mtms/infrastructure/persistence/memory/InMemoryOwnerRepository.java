@@ -60,7 +60,30 @@ public class InMemoryOwnerRepository implements OwnerRepository {
   }
 
   @Override
+  public void update(Owners.Owner owner) {
+    for (int i = 0; i < db.owners.size(); i++) {
+      Owners.Owner existing = db.owners.get(i);
+      if (existing.id().equals(owner.id()) && existing.projectId().equals(owner.projectId())) {
+        db.owners.set(i, owner);
+        return;
+      }
+    }
+  }
+
+  @Override
   public void delete(UUID ownerId) {
     db.owners.removeIf(owner -> owner.id().equals(ownerId));
+  }
+
+  @Override
+  public boolean claimReminder(UUID ownerId, Reminder kind, java.time.LocalDate dueDate) {
+    boolean current =
+        db.owners.stream()
+            .anyMatch(owner -> owner.id().equals(ownerId) && dueDate.equals(owner.dueDate()));
+    if (!current) {
+      return false;
+    }
+    java.time.LocalDate previous = db.reminders.put(ownerId + ":" + kind, dueDate);
+    return !dueDate.equals(previous);
   }
 }

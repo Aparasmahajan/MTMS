@@ -171,6 +171,29 @@ class TimingTest {
     }
 
     @Test
+    @DisplayName("an old step added late to an old checklist is measured from being added")
+    void oldStepAddedLate() {
+      // Step and list both from START; the step was only put on the list sixty days later.
+      io.mtms.domain.model.Steps.Entry addedLate =
+          new io.mtms.domain.model.Steps.Entry(
+              entryId, listId, definitionId, 0, START.plus(Duration.ofDays(60)));
+
+      List<Timing.StepTiming> timings =
+          Timing.perStep(
+              List.of(definition()),
+              List.of(list(START)),
+              List.of(addedLate),
+              List.of(
+                  event(
+                      io.mtms.domain.model.Steps.State.TODO,
+                      io.mtms.domain.model.Steps.State.DONE,
+                      63)));
+
+      // Three days, not sixty-three — the estimate this replaces could not tell the difference.
+      assertEquals(3.0, timings.get(0).medianDays());
+    }
+
+    @Test
     @DisplayName("a module's template list and an archived list are never counted as waiting")
     void templatesAndArchivedListsAreNotOutstanding() {
       UUID templateId = UUID.randomUUID();

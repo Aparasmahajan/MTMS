@@ -52,7 +52,8 @@ class PromotionGateTest {
         List.of(),
         List.of(),
         List.of(),
-        null);
+        null,
+        List.of());
   }
 
   private static DriftViews.DriftRowView row(Drift.Verdict verdict) {
@@ -114,7 +115,7 @@ class PromotionGateTest {
         PromotionGate.evaluate(List.of(column("fni"), column("access")), List.of(), List.of(row(Drift.Verdict.IN_STEP)));
 
     assertFalse(gate.checks().get(0).passed(), "nothing to promote is not a reason to promote");
-    assertEquals("no subModules", gate.checks().get(0).detail());
+    assertEquals("no sub-modules", gate.checks().get(0).detail());
   }
 
   @Test

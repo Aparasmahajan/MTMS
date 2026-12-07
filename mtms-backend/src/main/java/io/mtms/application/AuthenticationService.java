@@ -90,10 +90,16 @@ public class AuthenticationService {
   public Session login(String email, String password) {
     List<Tenancy.UserWithSecret> candidates = access.findByEmail(email);
 
+    // The same address can have an account in two organisations. If both passwords match, an
+    // account in a working organisation wins over one in a suspended organisation, so a
+    // suspension cannot lock somebody out of the other organisation.
     Optional<Tenancy.UserWithSecret> matched =
         candidates.stream()
             .filter(user -> passwords.matches(password, user.passwordHash()))
-            .findFirst();
+            .min(
+                java.util.Comparator.comparing(
+                    (Tenancy.UserWithSecret user) ->
+                        SuspendedOrganisations.isSuspended(access, user.user().tenantId())));
 
     if (candidates.isEmpty()) {
       // Burn roughly the same time a real verification costs, so a miss is not measurably
@@ -111,6 +117,8 @@ public class AuthenticationService {
       throw new ServiceException(
           ServiceException.Code.UNAUTHENTICATED, "That email and password do not match.");
     }
+
+    SuspendedOrganisations.refuse(access, user.user());
 
     access.recordLogin(user.user().id(), Instant.now());
     return issue(user.user().id(), user.user().tenantId(), UUID.randomUUID());
@@ -158,6 +166,10 @@ public class AuthenticationService {
       throw new ServiceException(
           ServiceException.Code.UNAUTHENTICATED, "Your session has expired. Sign in again.");
     }
+
+    // Checked before the token is spent, so lifting the suspension leaves the session usable.
+    access.findUser(stored.tenantId(), stored.userId())
+        .ifPresent(user -> SuspendedOrganisations.refuse(access, user));
 
     sessions.markUsed(stored.id(), now);
     return issue(stored.userId(), stored.tenantId(), stored.familyId());
@@ -210,6 +222,8 @@ public class AuthenticationService {
           "This account has been removed from the organisation. Ask an administrator to restore"
               + " it.");
     }
+
+    SuspendedOrganisations.refuse(access, user.user());
 
     access.updatePassword(user.user().id(), passwords.hash(password));
     access.clearInviteToken(user.user().id());

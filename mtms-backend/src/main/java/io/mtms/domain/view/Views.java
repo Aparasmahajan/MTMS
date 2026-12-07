@@ -87,7 +87,42 @@ public final class Views {
       List<OwnerGroupView> owners,
       /** Topics raised on this sub-module, newest first. */
       List<ThreadView> threads,
-      RunView lastRun) {}
+      RunView lastRun,
+      /** The project's process stages, in order, with where this sub-module stands on each. */
+      List<ProcessStepView> process) {}
+
+  /**
+   * One process stage on one sub-module.
+   *
+   * @param daysLate done after the plan, or still open past it; zero when on time or unplanned.
+   * @param canMark whether the reader may change the status, done date and note. Planning needs
+   *     {@code assignment.manage}, which the client already has in its permissions.
+   */
+  public record ProcessStepView(
+      String stageId,
+      String name,
+      String description,
+      String roleId,
+      String roleName,
+      String status,
+      String plannedDate,
+      String doneDate,
+      String doneBy,
+      String note,
+      String updatedBy,
+      String updatedAt,
+      long daysLate,
+      boolean canMark) {}
+
+  /** A stage as the admin configures it. */
+  public record ProcessStageView(
+      String id,
+      String name,
+      String description,
+      String roleId,
+      String roleName,
+      int orderIndex,
+      boolean archived) {}
 
   /**
    * @param subModuleLabel "CFX · 128_TGRP…", or "—" when the change was not about one sub-module.
@@ -166,6 +201,9 @@ public final class Views {
    *     {@code lockedReason} saying why. Gating rather than hiding: a control that vanishes
    *     teaches nothing, and the three reasons here (it is you, they are a super admin, they
    *     are already removed) are all things worth reading.
+   * @param outranked true when they hold a permission the reader does not hold organisation-wide.
+   *     The service then refuses to remove them, reset their password or change their
+   *     organisation-wide access, so the screen greys those out rather than offering them.
    */
   public record OrgUserView(
       String id,
@@ -179,7 +217,8 @@ public final class Views {
       int projectCount,
       boolean superAdmin,
       boolean removable,
-      String lockedReason) {}
+      String lockedReason,
+      boolean outranked) {}
 
   /**
    * One person's access to the project currently open.
@@ -302,7 +341,105 @@ public final class Views {
    * @param ownerId the row, which is what gets removed — not the user id, because one person
    *     can legitimately own the same thing for two teams.
    */
-  public record OwnerView(String ownerId, String userId, String displayName, String email) {}
+  /**
+   * One person on one thing.
+   *
+   * <p>Lateness is not sent: it depends on today's date, and a cached snapshot can outlive a
+   * midnight. The screen works it out from {@code dueDate} and {@code status}.
+   *
+   * @param ownerId the row, which is what gets changed or removed — not the user id: one person
+   *     can be on a thing for two teams.
+   */
+  public record OwnerView(
+      String ownerId,
+      String userId,
+      String displayName,
+      String email,
+      String plannedStart,
+      String dueDate,
+      String status,
+      String startedAt,
+      String finishedAt,
+      boolean cascadeDown) {}
+
+  /**
+   * One of the reader's own assignments, for the My work page.
+   *
+   * @param label "CFX · 128_TGRP…", the module name, or "CFX · 128_TGRP… → part 2".
+   * @param subModuleId the sub-module it is on or under; null for a module.
+   * @param readiness the sub-module's (or module's) readiness, so progress shows beside dates.
+   */
+  /**
+   * The work log, leave and the project's rules for both.
+   *
+   * @param seesAllLogs whether {@code logs} is everybody's (people who assign work) or only the
+   *     reader's own.
+   */
+  public record WorkView(
+      WorkSettingsView settings,
+      List<WorkLogView> logs,
+      List<LeaveView> leave,
+      boolean seesAllLogs) {}
+
+  /** @param workingDays ISO day numbers, Monday = 1. */
+  public record WorkSettingsView(
+      boolean hoursRequired,
+      java.math.BigDecimal maxHoursPerDay,
+      int editWindowDays,
+      int quietAfterDays,
+      List<Integer> workingDays,
+      boolean selfLeave,
+      List<String> leaveTypes) {}
+
+  /** @param label "SBC · 128_TGRP" or "SBC · 128_TGRP → part" when on a sub-activity. */
+  public record WorkLogView(
+      String id,
+      String userId,
+      String displayName,
+      String subModuleId,
+      String subActivityId,
+      String stepEntryId,
+      String stepName,
+      String label,
+      String workDate,
+      java.math.BigDecimal hours,
+      String summary,
+      String blocker,
+      String createdAt,
+      String updatedAt,
+      boolean mine) {}
+
+  /**
+   * @param userId absent for a holiday, which applies to everybody.
+   * @param note only sent to the person on leave and to people who assign work.
+   */
+  public record LeaveView(
+      String id,
+      String userId,
+      String displayName,
+      String startDate,
+      String endDate,
+      String type,
+      boolean halfDay,
+      String note,
+      String createdBy,
+      boolean mine) {}
+
+  public record AssignmentView(
+      String ownerId,
+      String scopeType,
+      String scopeId,
+      String subModuleId,
+      String moduleName,
+      String label,
+      String team,
+      String plannedStart,
+      String dueDate,
+      String status,
+      String startedAt,
+      String finishedAt,
+      int readiness,
+      boolean closed) {}
 
   /**
    * The owners of one thing, grouped by team.
@@ -344,7 +481,9 @@ public final class Views {
       List<String> owners,
       List<String> linkTypes,
       List<Projects.Environment> environments,
-      List<String> phases) {}
+      List<String> phases,
+      /** Every process stage, archived ones last. */
+      List<ProcessStageView> processStages) {}
 
   /**
    * How long one column takes, measured from the ticks rather than from anybody's estimate.

@@ -19,6 +19,7 @@ import io.mtms.domain.model.Projects;
 import io.mtms.domain.model.Scope;
 import io.mtms.domain.model.Steps;
 import io.mtms.domain.model.Tenancy;
+import io.mtms.domain.model.Work;
 import io.mtms.domain.view.DriftViews;
 import io.mtms.domain.view.Snapshot;
 import io.mtms.domain.view.StepViews;
@@ -30,6 +31,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -122,7 +124,7 @@ public final class SnapshotProjection {
         roleViews(access),
         userViews(actor, access, data.tenant(), allProjects),
         memberViews(actor, access, data.project().id(), allProjects),
-        invitationViews(access, data.tenant(), allProjects),
+        invitationViews(actor, access, data.tenant(), data.project().id(), allProjects),
         stepLibraryViews(data, stepContext),
         inbox.stream()
             .map(
@@ -142,7 +144,188 @@ public final class SnapshotProjection {
         (int) inbox.stream().filter(Notifications.Notification::isUnread).count(),
         driftView(data, columns, subModules, now),
         timingViews(data, activeColumns),
-        stepTimingViews(data));
+        stepTimingViews(data),
+        myWork(data, access, subModules, actor.userId()),
+        workView(data, access, actor));
+  }
+
+  /**
+   * The work log, leave and settings.
+   *
+   * <p>People who assign work see everybody's log; everybody else sees their own. Leave is seen
+   * by everybody — the team needs to know who is away — but a leave note only by the person on
+   * leave and people who assign work.
+   */
+  private static Views.WorkView workView(ProjectData data, AccessData access, Actor actor) {
+    boolean manager = actor.can(PermissionKey.ASSIGNMENT_MANAGE);
+    Work.Settings settings = data.work().settings();
+
+    Map<UUID, String> names = new HashMap<>();
+    access.users().forEach(user -> names.put(user.id(), user.displayName()));
+    Map<UUID, Modules.SubModule> subModulesById = new HashMap<>();
+    data.subModules().forEach(module -> subModulesById.put(module.id(), module));
+    Map<UUID, String> subActivityNames = new HashMap<>();
+    data.subActivities().forEach(sub -> subActivityNames.put(sub.id(), sub.name()));
+    Map<UUID, String> stepNames = new HashMap<>();
+    Map<UUID, String> definitionNames = new HashMap<>();
+    data.steps().definitions().forEach(definition -> definitionNames.put(definition.id(), definition.name()));
+    data.steps().entries().forEach(entry -> stepNames.put(entry.id(), definitionNames.get(entry.definitionId())));
+
+    List<Views.WorkLogView> logs =
+        data.work().logs().stream()
+            .filter(log -> manager || log.userId().equals(actor.userId()))
+            .filter(log -> subModulesById.containsKey(log.subModuleId()))
+            .map(
+                log -> {
+                  String label = subModulesById.get(log.subModuleId()).label();
+                  if (log.subActivityId() != null && subActivityNames.containsKey(log.subActivityId())) {
+                    label = label + " → " + subActivityNames.get(log.subActivityId());
+                  }
+                  return new Views.WorkLogView(
+                      log.id().toString(),
+                      log.userId().toString(),
+                      names.getOrDefault(log.userId(), "Former member"),
+                      log.subModuleId().toString(),
+                      log.subActivityId() == null ? null : log.subActivityId().toString(),
+                      log.stepEntryId() == null ? null : log.stepEntryId().toString(),
+                      log.stepEntryId() == null ? null : stepNames.get(log.stepEntryId()),
+                      label,
+                      iso(log.workDate()),
+                      log.hours(),
+                      log.summary(),
+                      log.blocker(),
+                      iso(log.createdAt()),
+                      iso(log.updatedAt()),
+                      log.userId().equals(actor.userId()));
+                })
+            .toList();
+
+    List<Views.LeaveView> leave =
+        data.work().leave().stream()
+            .map(
+                entry -> {
+                  boolean mine = actor.userId().equals(entry.userId());
+                  return new Views.LeaveView(
+                      entry.id().toString(),
+                      entry.userId() == null ? null : entry.userId().toString(),
+                      entry.isHoliday() ? "Holiday" : names.getOrDefault(entry.userId(), "Former member"),
+                      iso(entry.startDate()),
+                      iso(entry.endDate()),
+                      entry.type(),
+                      entry.halfDay(),
+                      manager || mine || entry.isHoliday() ? entry.note() : null,
+                      entry.createdBy(),
+                      mine);
+                })
+            .toList();
+
+    return new Views.WorkView(
+        new Views.WorkSettingsView(
+            settings.hoursRequired(),
+            settings.maxHoursPerDay(),
+            settings.editWindowDays(),
+            settings.quietAfterDays(),
+            settings.workingDays().stream().sorted().map(java.time.DayOfWeek::getValue).toList(),
+            settings.selfLeave(),
+            settings.leaveTypes()),
+        logs,
+        leave,
+        manager);
+  }
+
+  /**
+   * The reader's assignments, soonest due first; undated after dated, done last.
+   *
+   * <p>Labels and readiness come from the sub-module views already built, so My work and the
+   * matrix cannot disagree about how far along something is.
+   */
+  private static List<Views.AssignmentView> myWork(
+      ProjectData data, AccessData access, List<Views.SubModuleView> subModules, UUID readerId) {
+
+    Map<UUID, Tenancy.Role> rolesById = new HashMap<>();
+    access.roles().forEach(role -> rolesById.put(role.id(), role));
+    Map<String, Views.SubModuleView> subModuleById = new HashMap<>();
+    Map<String, String> parentOfSubActivity = new HashMap<>();
+    Map<String, String> subActivityName = new HashMap<>();
+    for (Views.SubModuleView view : subModules) {
+      subModuleById.put(view.id(), view);
+      for (Views.SubActivityView sub : view.subActivities()) {
+        parentOfSubActivity.put(sub.id(), view.id());
+        subActivityName.put(sub.id(), sub.name());
+      }
+    }
+
+    return data.owners().stream()
+        .filter(owner -> owner.userId().equals(readerId))
+        .map(
+            owner -> {
+              String scopeId = owner.scopeId().toString();
+              String subModuleId =
+                  switch (owner.scopeType()) {
+                    case SUB_MODULE -> scopeId;
+                    case SUB_ACTIVITY -> parentOfSubActivity.get(scopeId);
+                    case MODULE -> null;
+                  };
+              Views.SubModuleView parent = subModuleId == null ? null : subModuleById.get(subModuleId);
+              String moduleName =
+                  parent != null
+                      ? parent.moduleName()
+                      : data.config()
+                          .moduleById(owner.scopeId())
+                          .map(Modules.Module::name)
+                          .orElse("");
+              if (owner.scopeType() != Scope.MODULE && parent == null) {
+                return null; // on something since deleted
+              }
+              if (owner.scopeType() == Scope.MODULE && moduleName.isEmpty()) {
+                return null;
+              }
+              String label =
+                  switch (owner.scopeType()) {
+                    case MODULE -> moduleName;
+                    case SUB_MODULE -> parent.moduleName() + " · " + parent.name();
+                    case SUB_ACTIVITY ->
+                        parent.moduleName() + " · " + parent.name() + " → "
+                            + subActivityName.get(scopeId);
+                  };
+              int readiness =
+                  parent != null
+                      ? parent.readiness()
+                      : (int)
+                          Math.round(
+                              subModules.stream()
+                                  .filter(view -> view.moduleName().equals(moduleName))
+                                  .mapToInt(Views.SubModuleView::readiness)
+                                  .average()
+                                  .orElse(0));
+              String team =
+                  owner.isOverall()
+                      ? "Overall owner"
+                      : Optional.ofNullable(rolesById.get(owner.roleId()))
+                          .map(Tenancy.Role::name)
+                          .orElse("a role that no longer exists");
+              return new Views.AssignmentView(
+                  owner.id().toString(),
+                  owner.scopeType().wire(),
+                  scopeId,
+                  subModuleId,
+                  moduleName,
+                  label,
+                  team,
+                  owner.plannedStart() == null ? null : owner.plannedStart().toString(),
+                  owner.dueDate() == null ? null : owner.dueDate().toString(),
+                  owner.status().wire(),
+                  iso(owner.startedAt()),
+                  iso(owner.finishedAt()),
+                  readiness,
+                  parent != null && parent.closed());
+            })
+        .filter(java.util.Objects::nonNull)
+        .sorted(
+            Comparator.comparing((Views.AssignmentView view) -> "done".equals(view.status()))
+                .thenComparing(
+                    Views.AssignmentView::dueDate, Comparator.nullsLast(Comparator.naturalOrder())))
+        .toList();
   }
 
   // ---------------------------------------------------------------------------
@@ -282,7 +465,68 @@ public final class SnapshotProjection {
         run.map(
                 value ->
                     new Views.RunView(value.childReqId(), value.phases(), value.artifacts()))
-            .orElse(null));
+            .orElse(null),
+        processViews(module, subs, data, stepContext));
+  }
+
+  /** Every active stage on one sub-module, with the reader's right to mark each. */
+  private static List<Views.ProcessStepView> processViews(
+      Modules.SubModule module,
+      List<Modules.SubActivity> subs,
+      ProjectData data,
+      StepContext context) {
+
+    List<io.mtms.domain.model.Process.Stage> stages = data.process().activeStages();
+    if (stages.isEmpty()) {
+      return List.of();
+    }
+    java.time.LocalDate today = java.time.LocalDate.now();
+    boolean open = !module.isClosed();
+    boolean assigned = open && isAssigned(context.userId(), module, subs, data);
+    return stages.stream()
+        .map(
+            stage -> {
+              io.mtms.domain.model.Process.Progress progress =
+                  data.process().progressOf(module.projectId(), module.id(), stage.id());
+              boolean canMark =
+                  open
+                      && (context.manager()
+                          || (stage.roleId() != null
+                              ? context.roleIds().contains(stage.roleId())
+                              : context.updatesDeliverables() || assigned));
+              return new Views.ProcessStepView(
+                  stage.id().toString(),
+                  stage.name(),
+                  stage.description(),
+                  stage.roleId() == null ? null : stage.roleId().toString(),
+                  stage.roleId() == null ? null : context.roleNamesById().get(stage.roleId()),
+                  progress.status().wire(),
+                  progress.plannedDate() == null ? null : progress.plannedDate().toString(),
+                  progress.doneDate() == null ? null : progress.doneDate().toString(),
+                  progress.doneBy(),
+                  progress.note(),
+                  progress.updatedBy(),
+                  iso(progress.updatedAt()),
+                  progress.daysLate(today),
+                  canMark);
+            })
+        .toList();
+  }
+
+  /** Assigned on the sub-module, one of its sub-activities, or its module. */
+  private static boolean isAssigned(
+      UUID userId, Modules.SubModule module, List<Modules.SubActivity> subs, ProjectData data) {
+    Set<UUID> subIds =
+        subs.stream().map(Modules.SubActivity::id).collect(java.util.stream.Collectors.toSet());
+    UUID moduleId =
+        data.config().moduleNamed(module.moduleName()).map(Modules.Module::id).orElse(null);
+    return data.owners().stream()
+        .filter(owner -> owner.userId().equals(userId))
+        .anyMatch(
+            owner ->
+                (owner.scopeType() == Scope.SUB_MODULE && owner.scopeId().equals(module.id()))
+                    || (owner.scopeType() == Scope.SUB_ACTIVITY && subIds.contains(owner.scopeId()))
+                    || (owner.scopeType() == Scope.MODULE && owner.scopeId().equals(moduleId)));
   }
 
   private static String statusIn(List<Views.CellView> cells, String columnKey) {
@@ -488,7 +732,29 @@ public final class SnapshotProjection {
         data.config().owners(),
         data.config().linkTypes(),
         data.config().environments(),
-        DEFECT_PHASES);
+        DEFECT_PHASES,
+        processStageViews(data, access));
+  }
+
+  private static List<Views.ProcessStageView> processStageViews(ProjectData data, AccessData access) {
+    Map<UUID, String> names = new HashMap<>();
+    access.roles().forEach(role -> names.put(role.id(), role.name()));
+    return data.process().stages().stream()
+        .sorted(
+            java.util.Comparator.comparing(io.mtms.domain.model.Process.Stage::isArchived)
+                .thenComparingInt(io.mtms.domain.model.Process.Stage::orderIndex)
+                .thenComparing(io.mtms.domain.model.Process.Stage::name))
+        .map(
+            stage ->
+                new Views.ProcessStageView(
+                    stage.id().toString(),
+                    stage.name(),
+                    stage.description(),
+                    stage.roleId() == null ? null : stage.roleId().toString(),
+                    stage.roleId() == null ? null : names.get(stage.roleId()),
+                    stage.orderIndex(),
+                    stage.isArchived()))
+        .toList();
   }
 
   /**
@@ -585,7 +851,13 @@ public final class SnapshotProjection {
                           owner.id().toString(),
                           owner.userId().toString(),
                           user == null ? "a removed account" : user.displayName(),
-                          user == null ? "" : user.email()));
+                          user == null ? "" : user.email(),
+                          owner.plannedStart() == null ? null : owner.plannedStart().toString(),
+                          owner.dueDate() == null ? null : owner.dueDate().toString(),
+                          owner.status().wire(),
+                          iso(owner.startedAt()),
+                          iso(owner.finishedAt()),
+                          owner.cascadeDown()));
             });
 
     return grouped.entrySet().stream()
@@ -773,6 +1045,10 @@ public final class SnapshotProjection {
     Map<UUID, Tenancy.Role> roleById = new HashMap<>();
     access.roles().forEach(role -> roleById.put(role.id(), role));
 
+    // What the reader holds organisation-wide — the bar AccessUseCases.requireNotOutranked
+    // holds a target's permissions against.
+    Set<String> readerHolds = new HashSet<>(organisationPermissions(actor, access));
+
     return access.users().stream()
         .map(
             user -> {
@@ -787,6 +1063,16 @@ public final class SnapshotProjection {
               boolean removed = user.status() == Tenancy.UserStatus.DEACTIVATED;
               boolean self = user.id().equals(actor.userId());
               boolean protectedSuperAdmin = user.isSuperAdmin() && !actor.isSuperAdmin();
+              boolean outranked =
+                  !actor.isSuperAdmin()
+                      && !self
+                      && (user.isSuperAdmin()
+                          || memberships.stream()
+                              .map(m -> roleById.get(m.roleId()))
+                              .filter(java.util.Objects::nonNull)
+                              .flatMap(role -> role.permissions().stream())
+                              .map(PermissionKey::wire)
+                              .anyMatch(key -> !readerHolds.contains(key)));
 
               // The same three refusals the use case enforces, in the same order, so the
               // disabled control and the error it would have produced never disagree. They are
@@ -799,7 +1085,13 @@ public final class SnapshotProjection {
                           ? user.displayName()
                               + " is a platform super administrator — only another super"
                               + " administrator can remove them"
-                          : removed ? user.displayName() + " is already removed" : null;
+                          : removed
+                              ? user.displayName() + " is already removed"
+                              : outranked
+                                  ? user.displayName()
+                                      + " holds permissions you do not — only somebody with at"
+                                      + " least their access can remove them"
+                                  : null;
 
               return new Views.OrgUserView(
                   user.id().toString(),
@@ -823,7 +1115,8 @@ public final class SnapshotProjection {
                   (int) memberships.stream().filter(m -> m.projectId() != null).count(),
                   user.isSuperAdmin(),
                   lockedReason == null,
-                  lockedReason);
+                  lockedReason,
+                  outranked);
             })
         .toList();
   }
@@ -850,6 +1143,20 @@ public final class SnapshotProjection {
               Tenancy.User user = userById.get(membership.userId());
               boolean orgWide = membership.projectId() == null;
               boolean self = membership.userId().equals(actor.userId());
+              // Same rule as AccessUseCases.requireNotOutrankedOnProject, so the control is
+              // disabled exactly when the server would refuse it.
+              boolean outranked =
+                  !actor.isSuperAdmin()
+                      && !self
+                      && user != null
+                      && (user.isSuperAdmin()
+                          || access.memberships().stream()
+                              .filter(m -> m.userId().equals(user.id()))
+                              .filter(m -> m.projectId() == null || m.projectId().equals(projectId))
+                              .map(m -> roleById.get(m.roleId()))
+                              .filter(java.util.Objects::nonNull)
+                              .flatMap(role -> role.permissions().stream())
+                              .anyMatch(key -> !actor.permissions().contains(key)));
 
               return new Views.MemberView(
                   membership.id().toString(),
@@ -862,25 +1169,42 @@ public final class SnapshotProjection {
                       .orElse("—"),
                   orgWide,
                   user == null ? "unknown" : user.status().name().toLowerCase(),
-                  !orgWide && !self,
+                  !orgWide && !self && !outranked,
                   orgWide
                       // Names where, now that there is a where. It used to say "change it on
                       // the Access screen" on the Access screen, which is the shape of message
                       // that teaches people the app does not know what it is talking about.
                       ? "Organisation-wide access — change it in the organisation table below"
-                      : self ? "You cannot change your own access" : "");
+                      : self
+                          ? "You cannot change your own access"
+                          : outranked
+                              ? user.displayName()
+                                  + " holds permissions on this project that you do not"
+                              : "");
             })
         .sorted(Comparator.comparing(Views.MemberView::displayName))
         .toList();
   }
 
+  /**
+   * Invitations the reader may see. An organisation administrator sees every one; anybody else
+   * sees only the open project's. A project admin was being shown who had been invited to other
+   * projects, and to every project, which is not theirs to know.
+   */
   private List<Views.InvitationView> invitationViews(
-      AccessData access, Tenancy.Tenant tenant, List<Projects.Project> projects) {
+      Actor actor,
+      AccessData access,
+      Tenancy.Tenant tenant,
+      UUID openProjectId,
+      List<Projects.Project> projects) {
 
     Map<UUID, Tenancy.Role> roleById = new HashMap<>();
     access.roles().forEach(role -> roleById.put(role.id(), role));
+    boolean seesAll =
+        organisationPermissions(actor, access).contains(PermissionKey.ADMIN_USERS_MANAGE.wire());
 
     return access.invitations().stream()
+        .filter(invitation -> seesAll || openProjectId.equals(invitation.projectId()))
         .sorted(Comparator.comparing(Tenancy.Invitation::invitedAt).reversed())
         .map(
             invitation ->
@@ -928,7 +1252,12 @@ public final class SnapshotProjection {
    *     builds the checklist, and every use of it is recorded as an override.
    */
   private record StepContext(
-      UUID userId, Set<UUID> roleIds, Map<UUID, String> roleNamesById, boolean mayOverride) {}
+      UUID userId,
+      Set<UUID> roleIds,
+      Map<UUID, String> roleNamesById,
+      boolean mayOverride,
+      boolean manager,
+      boolean updatesDeliverables) {}
 
   private static StepContext stepContext(Actor actor, AccessData access) {
     Set<UUID> roleIds =
@@ -944,7 +1273,13 @@ public final class SnapshotProjection {
     Map<UUID, String> names = new LinkedHashMap<>();
     access.roles().forEach(role -> names.put(role.id(), role.name()));
 
-    return new StepContext(actor.userId(), roleIds, names, actor.can(PermissionKey.PROJECT_CONFIG));
+    return new StepContext(
+        actor.userId(),
+        roleIds,
+        names,
+        actor.can(PermissionKey.PROJECT_CONFIG),
+        actor.can(PermissionKey.ASSIGNMENT_MANAGE),
+        actor.can(PermissionKey.DELIVERABLE_UPDATE));
   }
 
   /**

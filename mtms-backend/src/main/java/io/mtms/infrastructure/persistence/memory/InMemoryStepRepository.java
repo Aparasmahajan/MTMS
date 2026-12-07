@@ -244,7 +244,7 @@ public class InMemoryStepRepository implements StepRepository {
       Steps.Entry current = db.stepEntries.get(i);
       if (current.id().equals(entryId)) {
         db.stepEntries.set(
-            i, new Steps.Entry(current.id(), current.stepListId(), current.definitionId(), orderIndex));
+            i, current.withOrderIndex(orderIndex));
         return;
       }
     }

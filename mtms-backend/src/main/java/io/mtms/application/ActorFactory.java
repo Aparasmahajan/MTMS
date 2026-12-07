@@ -53,6 +53,8 @@ public class ActorFactory {
           ServiceException.Code.UNAUTHENTICATED, "This account has been deactivated.");
     }
 
+    SuspendedOrganisations.refuse(access, user);
+
     // Grants first: which project this request is about depends on which projects this person
     // can open at all, and answering that the other way round is what used to sign somebody in
     // to a project they were not a member of.

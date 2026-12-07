@@ -5,6 +5,9 @@ import type { CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTracker } from '@/components/TrackerProvider';
 import { Blueprint, PageTitle } from '@/components/primitives';
+import { AssignmentsGrid } from '@/components/config/AssignmentsGrid';
+import { WorkSettingsPanel } from '@/components/work/WorkSettingsPanel';
+import { ProcessStagesPanel } from '@/components/config/ProcessStagesPanel';
 import { StepsPanel } from '@/components/config/StepsPanel';
 import { WordingPanel } from '@/components/config/WordingPanel';
 import { send } from '@/lib/client/api';
@@ -931,13 +934,6 @@ export default function ConfigurePage() {
           values={config.stages.map((stage) => ({ key: stage.id, label: stage.label }))}
         />
         <ConfigSet
-          title="Owners"
-          hint="who can be assigned"
-          list="owners"
-          placeholder="Name"
-          values={config.owners.map((owner) => ({ key: owner, label: owner }))}
-        />
-        <ConfigSet
           title="Link types"
           hint={`attachable to a ${words.subModule.lower}`}
           list="link_types"
@@ -950,6 +946,18 @@ export default function ConfigurePage() {
         <WordingPanel />
 
         <StepsPanel />
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          <ProcessStagesPanel />
+        </div>
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          <AssignmentsGrid />
+        </div>
+
+        <div style={{ gridColumn: '1 / -1' }}>
+          <WorkSettingsPanel />
+        </div>
 
         <div style={{ gridColumn: '1 / -1' }}>
           <Blueprint>
@@ -1020,48 +1028,44 @@ export default function ConfigurePage() {
           </Blueprint>
         </div>
 
-        <div
-          style={{
-            gridColumn: '1 / -1',
-            border: '1px dashed var(--color-neutral-400)',
-            padding: 'var(--space-6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 'var(--space-6)',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div>
-            <h4 className="section-heading" style={{ margin: '0 0 var(--space-1)' }}>
-              Super admin
-            </h4>
-            <div
-              style={{
-                fontSize: 13,
-                color: 'var(--color-neutral-700)',
-                maxWidth: '70ch',
-                textWrap: 'pretty',
-              }}
-            >
-              Creating organisations, onboarding project admins and assigning them to projects sits
-              one level above this screen. Out of scope for the {project.key} release — the model is
-              built, the screen is not.
-            </div>
-          </div>
-          <span
+        {/*
+          This card said "Super admin — later, the screen is not built" long after the console at
+          /platform was. It now points there, and only for the people who can open it.
+        */}
+        {snapshot.me.is_super_admin ? (
+          <div
             style={{
-              fontFamily: 'var(--font-heading)',
-              fontSize: 14,
-              letterSpacing: '.1em',
-              textTransform: 'uppercase',
-              color: 'var(--color-neutral-600)',
-              flex: 'none',
+              gridColumn: '1 / -1',
+              border: '1px dashed var(--color-neutral-400)',
+              padding: 'var(--space-6)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-6)',
+              flexWrap: 'wrap',
             }}
           >
-            Later
-          </span>
-        </div>
+            <div>
+              <h4 className="section-heading" style={{ margin: '0 0 var(--space-1)' }}>
+                Super admin
+              </h4>
+              <div
+                style={{
+                  fontSize: 13,
+                  color: 'var(--color-neutral-700)',
+                  maxWidth: '70ch',
+                  textWrap: 'pretty',
+                }}
+              >
+                Creating organisations and onboarding their first admin happens one level above this
+                screen, in the super admin console.
+              </div>
+            </div>
+            <a href="/platform" className="btn btn-secondary" style={{ flex: 'none' }}>
+              Open console
+            </a>
+          </div>
+        ) : null}
       </div>
     </div>
   );

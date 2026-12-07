@@ -35,10 +35,35 @@ public class SubModuleUseCases {
       SubModuleRepository modules,
       MutationSupport support,
       StepUseCases steps) {
+    this(projects, modules, support, steps, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public SubModuleUseCases(
+      ProjectRepository projects,
+      SubModuleRepository modules,
+      MutationSupport support,
+      StepUseCases steps,
+      OwnerUseCases owners) {
     this.projects = projects;
     this.modules = modules;
     this.support = support;
     this.steps = steps;
+    this.owners = owners;
+  }
+
+  /**
+   * Copies the module's cascading assignments onto a new sub-module. Null only in tests that
+   * do not exercise assignments.
+   */
+  private final OwnerUseCases owners;
+
+  /** Everything a module hands a new sub-module: its checklist templates and its team. */
+  private void applyModuleDefaults(Actor actor, UUID subModuleId, String moduleName) {
+    steps.applyModuleDefaults(actor, subModuleId, moduleName);
+    if (owners != null) {
+      owners.copyModuleAssignments(actor, subModuleId, moduleName);
+    }
   }
 
   @Transactional
@@ -101,7 +126,7 @@ public class SubModuleUseCases {
     // next month starts bare and depends on somebody remembering — and a default that has to be
     // remembered is not a default. Silent when the module has no template, which is the common
     // case and must not turn creating a sub-module into an error.
-    steps.applyModuleDefaults(actor, module.id(), moduleName);
+    applyModuleDefaults(actor, module.id(), moduleName);
 
     support.bump(projectId);
     return module.id();
@@ -116,10 +141,31 @@ public class SubModuleUseCases {
   @Transactional
   public void setFields(Actor actor, UUID subModuleId, String owner, boolean ownerPresent,
       String fniTargetDate, boolean datePresent, String moduleName, boolean modulePresent) {
+    setFields(actor, subModuleId, owner, ownerPresent, fniTargetDate, datePresent, moduleName,
+        modulePresent, null);
+  }
+
+  /** @param name a new name for the sub-module; null leaves it. */
+  @Transactional
+  public void setFields(Actor actor, UUID subModuleId, String owner, boolean ownerPresent,
+      String fniTargetDate, boolean datePresent, String moduleName, boolean modulePresent,
+      String name) {
 
     UUID projectId = actor.projectId();
     Modules.SubModule module = requireSubModule(projectId, subModuleId);
     Modules.SubModule updated = module;
+    boolean renamed = false;
+
+    if (name != null) {
+      Modules.SubModule withName = withName(actor, updated, name);
+      if (!withName.name().equals(module.name())) {
+        renamed = true;
+        support.record(
+            actor, projectId, Audit.Scope.MODULE, "MODULE",
+            "renamed — " + module.name() + " → " + withName.name(), module.id(), null);
+      }
+      updated = withName;
+    }
 
     if (modulePresent) {
       updated = withModule(actor, updated, moduleName);
@@ -151,10 +197,36 @@ public class SubModuleUseCases {
           module.id(), null);
     }
 
-    if (ownerPresent || datePresent || modulePresent) {
+    if (ownerPresent || datePresent || modulePresent || renamed) {
       modules.update(updated);
       support.bump(projectId);
     }
+  }
+
+  /** Renames a sub-module. Its identity (module, name) stays unique within the project. */
+  private Modules.SubModule withName(Actor actor, Modules.SubModule module, String name) {
+    actor.require(PermissionKey.MODULE_EDIT);
+    String next = name.trim().replaceAll("\\s+", " ");
+    if (next.isEmpty()) {
+      throw ServiceException.validation("A sub-module needs a name.");
+    }
+    if (next.length() > 240) {
+      throw ServiceException.validation("Keep the name under 240 characters.");
+    }
+    if (next.equals(module.name())) {
+      return module;
+    }
+    boolean taken =
+        modules.existsByIdentity(module.projectId(), module.moduleName(), next)
+            && !next.equalsIgnoreCase(module.name());
+    if (taken) {
+      throw ServiceException.conflict(
+          "This project already tracks " + module.moduleName() + " · " + next + ".");
+    }
+    return new Modules.SubModule(
+        module.id(), module.projectId(), module.moduleName(), next, module.libraryEntryId(),
+        module.owner(), module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
+        module.createdAt());
   }
 
   /**
@@ -228,7 +300,9 @@ public class SubModuleUseCases {
     UUID projectId = actor.projectId();
     Modules.SubModule module = requireSubModule(projectId, subModuleId);
 
+    name = name.trim();
     List<Modules.SubActivity> existing = modules.subActivities(subModuleId);
+    requireUniqueSubActivityName(existing, name, null);
     if (existing.isEmpty()) {
       modules.deleteSubModuleOwnCells(subModuleId);
     }
@@ -239,7 +313,7 @@ public class SubModuleUseCases {
 
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",
-        "subActivity added — " + name, module.id(), subActivity.id());
+        "sub-activity added — " + name, module.id(), subActivity.id());
     support.bump(projectId);
     return subActivity.id();
   }
@@ -253,13 +327,30 @@ public class SubModuleUseCases {
     Modules.SubActivity subActivity =
         modules
             .subActivity(subModuleId, subActivityId)
-            .orElseThrow(() -> ServiceException.notFound("That subActivity is not on this module."));
+            .orElseThrow(() -> ServiceException.notFound("That sub-activity is not on this sub-module."));
 
+    name = name.trim();
+    requireUniqueSubActivityName(modules.subActivities(subModuleId), name, subActivityId);
     modules.renameSubActivity(subActivityId, name);
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",
-        "subActivity renamed — " + subActivity.name() + " → " + name, subModuleId, subActivityId);
+        "sub-activity renamed — " + subActivity.name() + " → " + name, subModuleId, subActivityId);
     support.bump(projectId);
+  }
+
+  /**
+   * Two sub-activities with one name are two matrix rows nobody can tell apart, and a rename
+   * could produce them although adding could too — neither checked. Case-insensitive, because
+   * "Deletion" and "deletion" are the same row to anybody reading the matrix.
+   */
+  private static void requireUniqueSubActivityName(
+      List<Modules.SubActivity> existing, String name, UUID except) {
+    for (Modules.SubActivity other : existing) {
+      if (!other.id().equals(except) && other.name().trim().equalsIgnoreCase(name)) {
+        throw ServiceException.conflict(
+            "This sub-module already has a sub-activity called " + other.name() + ".");
+      }
+    }
   }
 
   @Transactional
@@ -271,13 +362,13 @@ public class SubModuleUseCases {
     Modules.SubActivity subActivity =
         modules
             .subActivity(subModuleId, subActivityId)
-            .orElseThrow(() -> ServiceException.notFound("That subActivity is not on this module."));
+            .orElseThrow(() -> ServiceException.notFound("That sub-activity is not on this sub-module."));
 
     modules.deleteSubActivity(subActivityId);
 
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",
-        "subActivity deleted — " + subActivity.name(), subModuleId, null);
+        "sub-activity deleted — " + subActivity.name(), subModuleId, null);
     support.bump(projectId);
   }
 
@@ -365,6 +456,7 @@ public class SubModuleUseCases {
     }
 
     modules.adjustLibraryUsage(entry.id(), 1);
+    applyModuleDefaults(actor, module.id(), entry.moduleName());
 
     support.record(
         actor, projectId, Audit.Scope.MODULE, "MODULE",

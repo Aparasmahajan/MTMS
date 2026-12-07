@@ -16,6 +16,8 @@ export function optimisticAdvance(
   subActivityId: string | null,
   columnKey: string,
   actor: string,
+  /** Set to this status rather than stepping to the next one. */
+  to?: string,
 ): Snapshot {
   const column = snapshot.config.columns.find((candidate) => candidate.key === columnKey);
   if (!column) return snapshot;
@@ -31,7 +33,7 @@ export function optimisticAdvance(
         cell.column_key === columnKey
           ? {
               ...cell,
-              status: nextStatus(cell.status, column.allowed),
+              status: to ?? nextStatus(cell.status, column.allowed),
               changed_by: actor,
               changed_at: at,
             }
@@ -46,7 +48,7 @@ export function optimisticAdvance(
             cell.column_key === columnKey
               ? {
                   ...cell,
-                  status: nextStatus(cell.status, column.allowed),
+                  status: to ?? nextStatus(cell.status, column.allowed),
                   changed_by: actor,
                   changed_at: at,
                 }

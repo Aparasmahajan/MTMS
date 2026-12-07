@@ -6,6 +6,7 @@ import io.mtms.application.usecase.CellUseCases;
 import io.mtms.application.usecase.SubModuleUseCases;
 import io.mtms.domain.view.Snapshot;
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.Map;
 import java.util.UUID;
@@ -38,7 +39,7 @@ public class SubModuleController {
 
   @PostMapping
   public ApiResponse.Success<Snapshot> create(
-      @RequestBody CreateSubModuleRequest request, Actor actor) {
+      @Valid @RequestBody CreateSubModuleRequest request, Actor actor) {
     modules.create(
         actor,
         request.moduleName(),
@@ -76,7 +77,8 @@ public class SubModuleController {
         modulePresent && !body.get("module_name").isNull()
             ? body.get("module_name").asText()
             : null,
-        modulePresent);
+        modulePresent,
+        body.hasNonNull("name") ? body.get("name").asText() : null);
 
     return ApiResponse.ok(snapshots.of(actor));
   }
@@ -115,7 +117,7 @@ public class SubModuleController {
 
   @PostMapping("/{id}/sub-activities")
   public ApiResponse.Success<Snapshot> addSubActivity(
-      @PathVariable("id") UUID subModuleId, @RequestBody SubActivityRequest request, Actor actor) {
+      @PathVariable("id") UUID subModuleId, @Valid @RequestBody SubActivityRequest request, Actor actor) {
     modules.addSubActivity(actor, subModuleId, request.name());
     return ApiResponse.ok(snapshots.of(actor));
   }
@@ -124,7 +126,7 @@ public class SubModuleController {
   public ApiResponse.Success<Snapshot> renameSubActivity(
       @PathVariable("id") UUID subModuleId,
       @PathVariable("subId") UUID subActivityId,
-      @RequestBody SubActivityRequest request,
+      @Valid @RequestBody SubActivityRequest request,
       Actor actor) {
     modules.renameSubActivity(actor, subModuleId, subActivityId, request.name());
     return ApiResponse.ok(snapshots.of(actor));

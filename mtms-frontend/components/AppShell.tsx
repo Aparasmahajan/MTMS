@@ -9,6 +9,7 @@ import type { Snapshot } from '@/lib/shared/views';
 import { useTracker } from './TrackerProvider';
 import { InboxMenu } from './InboxMenu';
 import { ErrorBanner, Notice } from './primitives';
+import { urgencyOf } from '@/lib/shared/schedule';
 
 /**
  * A single sticky header that wraps to a second line when the tabs do not fit.
@@ -19,10 +20,18 @@ import { ErrorBanner, Notice } from './primitives';
  * session, so its slot here is the signed-in user and a way out.
  */
 
-function tabsFor(snapshot: Snapshot): { label: string; href: string; match: string }[] {
+function tabsFor(
+  snapshot: Snapshot,
+): { label: string; href: string; match: string; badge?: number }[] {
   const firstSubModule = snapshot.sub_modules[0];
+  // Overdue only: a count of everything open would never be zero and stop being read.
+  const overdue = (snapshot.my_work ?? []).filter(
+    (item) => urgencyOf(item) === 'overdue',
+  ).length;
   return [
     { label: 'Dashboard', href: '/', match: '/' },
+    { label: 'My work', href: '/my-work', match: '/my-work', badge: overdue },
+    { label: 'Schedule', href: '/schedule', match: '/schedule' },
     { label: 'Defects', href: '/defects', match: '/defects' },
     { label: 'Matrix', href: '/matrix', match: '/matrix' },
     { label: 'Pipeline', href: '/pipeline', match: '/pipeline' },
@@ -39,7 +48,7 @@ function tabsFor(snapshot: Snapshot): { label: string; href: string; match: stri
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { snapshot, pending, error, clearError, notice, setNotice, apply, can, signOut, isDemo, switchRole } =
+  const { snapshot, pending, error, clearError, notice, setNotice, apply, can, signOut } =
     useTracker();
   const pathname = usePathname();
   const router = useRouter();
@@ -263,6 +272,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }}
               >
                 {tab.label}
+                {tab.badge ? (
+                  <span
+                    title={`${tab.badge} overdue`}
+                    style={{
+                      marginLeft: 6,
+                      minWidth: 18,
+                      padding: '0 5px',
+                      fontSize: 11,
+                      lineHeight: '18px',
+                      textAlign: 'center',
+                      fontFamily: 'var(--font-body)',
+                      background: 'var(--color-danger)',
+                      color: 'var(--color-bg)',
+                    }}
+                  >
+                    {tab.badge}
+                  </span>
+                ) : null}
                 {active ? (
                   <span
                     style={{
@@ -296,46 +323,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span aria-live="polite" style={{ minWidth: 44, textAlign: 'right', fontSize: 12 }}>
             {pending ? 'saving…' : ''}
           </span>
-          {isDemo ? (
-            // The demo has no session, so the slot the signed-in user occupies becomes
-            // the thing worth showing a client: the same screens as a different role,
-            // with the controls disabling themselves and saying why.
-            <>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 12 }}>
-                <span style={{ color: 'var(--color-neutral-600)' }}>Viewing as</span>
-                <select
-                  className="input"
-                  style={{ width: 140, padding: '2px 6px', fontSize: 13 }}
-                  value={snapshot.roles.find((role) => snapshot.me.role_names.includes(role.name))?.id ?? ''}
-                  onChange={(event) => switchRole(event.target.value)}
-                >
-                  {snapshot.roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                onClick={signOut}
-                title="Put the demo back to its starting data"
-                style={{
-                  border: 0,
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  fontFamily: 'var(--font-heading)',
-                  fontSize: 13,
-                  letterSpacing: '.08em',
-                  textTransform: 'uppercase',
-                  color: 'var(--color-neutral-600)',
-                }}
-              >
-                Reset
-              </button>
-            </>
-          ) : (
-            <>
+          <>
               {/*
                 In the header rather than on a screen of its own. A notification people have to
                 navigate to is one they see on Friday, and two of the three kinds exist because
@@ -371,24 +359,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 Sign out
               </button>
-            </>
-          )}
+          </>
         </div>
-
-        {isDemo ? (
-          <div
-            style={{
-              flexBasis: '100%',
-              padding: 'var(--space-1) 0 var(--space-2)',
-              fontSize: 12,
-              color: 'var(--color-neutral-600)',
-              textWrap: 'pretty',
-            }}
-          >
-            Demo — everything is editable and every number is derived by the real rules, but
-            nothing is saved. Reload to start over.
-          </div>
-        ) : null}
       </header>
 
       {error || notice ? (

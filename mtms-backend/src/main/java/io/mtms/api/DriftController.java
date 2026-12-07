@@ -4,6 +4,7 @@ import io.mtms.application.Actor;
 import io.mtms.application.SnapshotService;
 import io.mtms.application.usecase.DriftUseCases;
 import io.mtms.domain.view.Snapshot;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
 import java.util.List;
@@ -46,7 +47,7 @@ public class DriftController {
 
   @PostMapping("/reports")
   public ApiResponse.Success<Snapshot> submitReport(
-      @RequestBody ReportRequest request, Actor actor) {
+      @Valid @RequestBody ReportRequest request, Actor actor) {
 
     int confirmed =
         drift.submitReport(
@@ -78,7 +79,7 @@ public class DriftController {
 
   @PostMapping("/promote")
   public ApiResponse.Success<Snapshot> promote(
-      @RequestBody PromoteRequest request, Actor actor) {
+      @Valid @RequestBody PromoteRequest request, Actor actor) {
     drift.recordPromotion(actor, request.from(), request.to());
     return ApiResponse.ok(snapshots.of(actor));
   }
