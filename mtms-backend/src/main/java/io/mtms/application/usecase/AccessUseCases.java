@@ -128,8 +128,8 @@ public class AccessUseCases {
 
     if (membership.projectId() == null) {
       throw ServiceException.forbidden(
-          "That is organisation-wide access, which applies to every project. Change it in the"
-              + " organisation's own member table rather than from one project.");
+          "That is access to all projects. Change it in the organisation's table on the Access"
+              + " screen rather than from one project.");
     }
     if (!membership.projectId().equals(actor.projectId())) {
       throw ServiceException.notFound("That membership is not in this project.");

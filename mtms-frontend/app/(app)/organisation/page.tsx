@@ -113,7 +113,7 @@ function Organisation() {
       <div className="page">
         <PageTitle
           title="Organisation"
-          lede="You do not have see every project and person (org.monitor) across the organisation."
+          lede="Only an Org admin or the super admin sees every project and person (org.monitor, held across the organisation)."
         />
       </div>
     );

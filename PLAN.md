@@ -544,7 +544,7 @@ requests), with "Open" going to the screens above.
   person picker, and asking for the name on accepting an invitation. (Open requests in the
   console came with 5d.)
 
-### 5d. Requests: comments from the Org admin to project admins — BUILT 7 Dec (uncommitted)
+### 5d. Requests: comments from the Org admin to project admins — DONE (33f569d)
 
 - A request belongs to a project and names a **kind**:
   - *Release*: free this person from the project.
@@ -597,7 +597,7 @@ requests), with "Open" going to the screens above.
   - The production dump copy upgrades to V13.
   - The production build passes.
 
-### 5e. Wording
+### 5e. Wording — DONE
 
 - One meaning per word on every screen: **Organisation** is the company, **Project** is a
   project.
@@ -605,6 +605,21 @@ requests), with "Open" going to the screens above.
   with organisation text.
 - Role names as shown: Super admin, Org admin, Admin (all projects, when granted
   organisation-wide), and the project roles as they are.
+
+**As built (7 Dec):**
+
+- Checked every "organisation" on screen and in service messages. None of them meant a project.
+  Teams and roles do belong to the organisation, so "not in this organisation" is right there.
+- The role names are now used everywhere. "Organisation administrator" was ambiguous next to
+  "Org admin", so it now reads "an Org admin, an Admin of all projects or the super admin".
+- An organisation-wide grant reads "all projects" on screen: the "All projects" column,
+  "Grant on all projects", "Access to all projects". The console says Admin instead of
+  administrator.
+- The Access page legend lists Super admin, Org admin, Admin, Sub-admin and the other roles. The
+  Admin and Sub-admin descriptions no longer say "everything in the organisation".
+- The refusal text on the Organisation screen was garbled; it is fixed.
+- Left alone: the sign-in tagline "Organization Management System", because it is the product's
+  name, and the general "ask an administrator" hints.
 
 ### Order
 

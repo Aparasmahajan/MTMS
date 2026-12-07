@@ -1375,7 +1375,7 @@ public final class SnapshotProjection {
                       // Names where, now that there is a where. It used to say "change it on
                       // the Access screen" on the Access screen, which is the shape of message
                       // that teaches people the app does not know what it is talking about.
-                      ? "Organisation-wide access — change it in the organisation table below"
+                      ? "Access to all projects — change it in the organisation's table below"
                       : self
                           ? "You cannot change your own access"
                           : outranked

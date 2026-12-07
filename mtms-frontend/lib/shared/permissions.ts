@@ -93,14 +93,15 @@ export const SEEDED_ROLES: {
     key: 'admin',
     name: 'Admin',
     note: 'owns projects',
-    description: 'Everything in the organisation: projects, roles, users, configuration, audit.',
+    description:
+      'Everything, including editing roles. On one project, or on all projects when given across the organisation.',
     permissions: [...PERMISSION_KEYS],
   },
   {
     key: 'subadmin',
     name: 'Sub-admin',
     note: 'delegated',
-    description: 'Everything the admin can do except creating projects and editing roles.',
+    description: 'Everything an Admin can do on a project except creating projects and editing roles.',
     // Oversight belongs to the owner and their Org admins, not to a delegate.
     permissions: PERMISSION_KEYS.filter(
       (key) =>

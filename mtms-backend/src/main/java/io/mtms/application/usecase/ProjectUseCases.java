@@ -78,8 +78,8 @@ public class ProjectUseCases {
       throw ServiceException.forbidden(
           "Creating a project is an organisation-wide action. It needs "
               + PermissionKey.PROJECT_CREATE.wire()
-              + " across the whole organisation, not on one project — ask an organisation"
-              + " administrator or a super admin.");
+              + " across the whole organisation, not on one project — ask an Org admin, an Admin"
+              + " of all projects or the super admin.");
     }
   }
 
