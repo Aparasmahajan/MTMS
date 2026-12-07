@@ -1,13 +1,15 @@
 package io.mtms.domain;
 
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * The single vocabulary of authorisation — eighteen keys, and nothing outside this enum
+ * The single vocabulary of authorisation, and nothing outside this enum
  * grants anything.
  *
  * <p>A port of {@code lib/shared/permissions.ts}. The wire form is dotted ({@code
@@ -43,7 +45,16 @@ public enum PermissionKey {
   TICKET_MANAGE("ticket.manage", "Move or assign any ticket"),
   ADMIN_USERS_MANAGE("admin.users.manage", "Manage users"),
   ADMIN_ROLES_MANAGE("admin.roles.manage", "Manage roles"),
-  ADMIN_AUDIT_VIEW("admin.audit.view", "View audit log");
+  ADMIN_AUDIT_VIEW("admin.audit.view", "View audit log"),
+  /**
+   * The oversight screens: every project, every person, every request. Counts only when held
+   * organisation-wide. Holding it organisation-wide also lets its holder give any role on a
+   * single project to somebody else, which is how a company owner staffs projects without being
+   * able to do the work in them.
+   */
+  ORG_MONITOR("org.monitor", "See every project and person"),
+  /** Raise requests to project administrators: release somebody, give them work, a note. */
+  ORG_REQUEST("org.request", "Send requests to project admins");
 
   private final String wire;
   private final String label;
@@ -105,5 +116,28 @@ public enum PermissionKey {
           List.of(MODULE_CREATE, MODULE_EDIT, MODULE_CLONE, DELIVERABLE_UPDATE, ASSIGNMENT_MANAGE)),
       new Group("Sign-off", List.of(PROD_CONFIRM, FNI_DATE, FNI_SIGNOFF)),
       new Group("Tickets", List.of(TICKET_MANAGE)),
-      new Group("Administration", List.of(ADMIN_USERS_MANAGE, ADMIN_ROLES_MANAGE, ADMIN_AUDIT_VIEW)));
+      new Group("Administration", List.of(ADMIN_USERS_MANAGE, ADMIN_ROLES_MANAGE, ADMIN_AUDIT_VIEW)),
+      new Group("Organisation", List.of(ORG_MONITOR, ORG_REQUEST)));
+
+  /**
+   * What the Org admin role holds: watch everything, send requests, invite people and give them
+   * project roles. Nothing that changes the work itself and nothing that edits a role.
+   */
+  public static final Set<PermissionKey> ORG_ADMIN =
+      Collections.unmodifiableSet(
+          EnumSet.of(
+              PROJECT_VIEW,
+              PROJECT_MEMBERS_MANAGE,
+              ADMIN_USERS_MANAGE,
+              ADMIN_AUDIT_VIEW,
+              ORG_MONITOR,
+              ORG_REQUEST));
+
+  /**
+   * What a platform super admin holds in every organisation, whether or not they have a role
+   * there: they can see everything and send requests. Changing the work still needs a role.
+   */
+  public static final Set<PermissionKey> SUPER_ADMIN_OVERSIGHT =
+      Collections.unmodifiableSet(
+          EnumSet.of(PROJECT_VIEW, ADMIN_AUDIT_VIEW, ORG_MONITOR, ORG_REQUEST));
 }

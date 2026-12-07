@@ -155,7 +155,7 @@ class PermissionsTest {
     }
 
     @Test
-    @DisplayName("sub-admin is admin minus creating projects and editing roles")
+    @DisplayName("sub-admin is admin minus creating projects, editing roles and oversight")
     void subAdminIsDelegated() {
       Permissions.SeededRole subadmin =
           Permissions.SEEDED_ROLES.stream()
@@ -166,7 +166,33 @@ class PermissionsTest {
       assertFalse(subadmin.permissions().contains(PermissionKey.PROJECT_CREATE));
       assertFalse(subadmin.permissions().contains(PermissionKey.ADMIN_ROLES_MANAGE));
       assertTrue(subadmin.permissions().contains(PermissionKey.ADMIN_USERS_MANAGE));
-      assertEquals(PermissionKey.values().length - 2, subadmin.permissions().size());
+      assertFalse(subadmin.permissions().contains(PermissionKey.ORG_MONITOR));
+      assertFalse(subadmin.permissions().contains(PermissionKey.ORG_REQUEST));
+      assertEquals(PermissionKey.values().length - 4, subadmin.permissions().size());
+    }
+
+    @Test
+    @DisplayName("Org admin watches and staffs, and changes no work")
+    void orgAdminChangesNoWork() {
+      Permissions.SeededRole orgadmin =
+          Permissions.SEEDED_ROLES.stream()
+              .filter(role -> role.key().equals("orgadmin"))
+              .findFirst()
+              .orElseThrow();
+
+      assertTrue(orgadmin.permissions().contains(PermissionKey.ORG_MONITOR));
+      assertTrue(orgadmin.permissions().contains(PermissionKey.PROJECT_MEMBERS_MANAGE));
+      for (PermissionKey work :
+          List.of(
+              PermissionKey.PROJECT_CONFIG,
+              PermissionKey.MODULE_EDIT,
+              PermissionKey.DELIVERABLE_UPDATE,
+              PermissionKey.ASSIGNMENT_MANAGE,
+              PermissionKey.TICKET_MANAGE,
+              PermissionKey.ADMIN_ROLES_MANAGE,
+              PermissionKey.PROJECT_CREATE)) {
+        assertFalse(orgadmin.permissions().contains(work), work.wire());
+      }
     }
 
     @Test

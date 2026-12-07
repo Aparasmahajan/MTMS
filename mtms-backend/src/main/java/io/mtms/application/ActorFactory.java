@@ -63,6 +63,17 @@ public class ActorFactory {
 
     Permissions.EffectiveAccess effective = Permissions.resolveEffectiveAccess(grants, projectId);
 
+    // A super admin sees everything in every organisation, with or without a role there. Seeing
+    // is all this adds: changing the work still needs a role, as for anybody else.
+    java.util.Set<io.mtms.domain.PermissionKey> permissions = effective.permissions();
+    if (user.isSuperAdmin()) {
+      java.util.Set<io.mtms.domain.PermissionKey> widened =
+          java.util.EnumSet.noneOf(io.mtms.domain.PermissionKey.class);
+      widened.addAll(permissions);
+      widened.addAll(io.mtms.domain.PermissionKey.SUPER_ADMIN_OVERSIGHT);
+      permissions = widened;
+    }
+
     return new Actor(
         user.id(),
         user.tenantId(),
@@ -70,7 +81,7 @@ public class ActorFactory {
         user.email(),
         user.isSuperAdmin(),
         projectId,
-        effective.permissions(),
+        permissions,
         effective.roleKeys());
   }
 

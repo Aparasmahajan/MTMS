@@ -181,6 +181,7 @@ public class PlatformUseCases {
               // Passing null as the project id means "organisation-wide only": the same
               // assembly as a project row, filtered to the grants that are not tied to one.
               projectAdministrators(null, memberships, users, adminRoleIds),
+              projectAdministrators(null, memberships, users, orgAdminRoleIds(tenant.id())),
               tenantProjects.stream()
                   .map(
                       project ->
@@ -290,7 +291,7 @@ public class PlatformUseCases {
             UUID.randomUUID(), organisationName, slug, Tenancy.TenantStatus.ACTIVE, now);
     access.insertTenant(tenant);
 
-    // Every organisation starts with the same seven roles. They are editable from its own
+    // Every organisation starts with the same seeded roles. They are editable from its own
     // Access screen from this moment on; the platform does not manage them afterwards.
     UUID adminRoleId = null;
     for (Permissions.SeededRole seeded : Permissions.SEEDED_ROLES) {
@@ -467,7 +468,7 @@ public class PlatformUseCases {
 
     requireSuperAdmin(actor);
     Located located = locate(projectId);
-    return grant(actor, located.tenant(), located.project(), email, displayName);
+    return grant(actor, located.tenant(), located.project(), email, displayName, "admin");
   }
 
   /**
@@ -483,7 +484,76 @@ public class PlatformUseCases {
       Actor actor, UUID tenantId, String email, String displayName) {
 
     requireSuperAdmin(actor);
-    return grant(actor, tenant(tenantId), null, email, displayName);
+    return grant(actor, tenant(tenantId), null, email, displayName, "admin");
+  }
+
+  /**
+   * Makes somebody an Org admin: the company owner, who sees every project and person and staffs
+   * the projects, but changes no work unless also given a role on a project.
+   */
+  @Transactional
+  public AssignedAdministrator assignOrgAdmin(
+      Actor actor, UUID tenantId, String email, String displayName) {
+    requireSuperAdmin(actor);
+    return grant(actor, tenant(tenantId), null, email, displayName, "orgadmin");
+  }
+
+  /** Takes away somebody's Org admin role. Nothing else they hold changes. */
+  @Transactional
+  public void removeOrgAdmin(Actor actor, UUID tenantId, UUID membershipId) {
+    requireSuperAdmin(actor);
+    Tenancy.Tenant tenant = tenant(tenantId);
+    Tenancy.Membership membership = membership(tenantId, membershipId);
+    if (membership.projectId() != null || !orgAdminRoleIds(tenantId).contains(membership.roleId())) {
+      throw ServiceException.notFound("That Org admin does not exist.");
+    }
+    String who =
+        access.findUser(tenantId, membership.userId()).map(Tenancy.User::email).orElse("that account");
+    access.deleteMembership(membership.id());
+    recordPlatform(actor, "organisation.orgadmin.removed", tenantId, "removed " + who + " as Org admin of " + tenant.name());
+    support.bumpEveryProjectIn(tenantId);
+  }
+
+  /**
+   * Lets the super admin into an organisation, to see it from the inside.
+   *
+   * <p>Their account gets a seat there if it has none. The seat carries no role: a super admin
+   * sees every project and person in any organisation, and changes no work without being given a
+   * role, like anybody else. Every opening is written to the platform log, so the organisation's
+   * owner and other operators can see who looked and when. The caller then switches into it.
+   */
+  @Transactional
+  public void openOrganisation(Actor actor, UUID tenantId) {
+    requireSuperAdmin(actor);
+    Tenancy.Tenant tenant = tenant(tenantId);
+
+    Optional<Tenancy.User> seat =
+        access.findByEmail(actor.email()).stream()
+            .map(Tenancy.UserWithSecret::user)
+            .filter(user -> user.tenantId().equals(tenantId))
+            .findFirst();
+
+    Instant now = Instant.now();
+    if (seat.isEmpty()) {
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(
+                  UUID.randomUUID(), tenantId, actor.email(), actor.displayName(), true,
+                  Tenancy.UserStatus.ACTIVE, null, now),
+              "",
+              null,
+              null));
+      support.bumpEveryProjectIn(tenantId);
+    } else if (seat.get().status() != Tenancy.UserStatus.ACTIVE) {
+      Tenancy.User user = seat.get();
+      access.updateUser(
+          new Tenancy.User(
+              user.id(), user.tenantId(), user.email(), user.displayName(), user.isSuperAdmin(),
+              Tenancy.UserStatus.ACTIVE, user.lastLoginAt(), user.createdAt()));
+      support.bumpEveryProjectIn(tenantId);
+    }
+
+    recordPlatform(actor, "organisation.opened", tenantId, "opened " + tenant.name());
   }
 
   /**
@@ -612,20 +682,23 @@ public class PlatformUseCases {
       Tenancy.Tenant tenant,
       Projects.Project project,
       String rawEmail,
-      String rawName) {
+      String rawName,
+      String roleKey) {
 
     String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase(Locale.ROOT);
     if (!email.contains("@")) {
       throw ServiceException.validation("That does not look like an email address.");
     }
 
+    boolean orgAdmin = "orgadmin".equals(roleKey);
+    String title = orgAdmin ? "Org admin" : "administrator";
     Tenancy.Role adminRole =
         access
-            .roleByKey(tenant.id(), "admin")
+            .roleByKey(tenant.id(), roleKey)
             .orElseThrow(
                 () ->
                     ServiceException.validation(
-                        tenant.name() + " has no admin role, so nobody can be made one."));
+                        tenant.name() + " has no " + title + " role, so nobody can be made one."));
 
     String where = project == null ? tenant.name() : project.key();
     List<Tenancy.Membership> memberships = access.memberships(tenant.id());
@@ -658,6 +731,21 @@ public class PlatformUseCases {
                               || (project != null && project.id().equals(m.projectId()))));
       if (redundant) {
         throw ServiceException.conflict(email + " already administers " + where + ".");
+      }
+      // One organisation-wide role per person. Somebody who already has one keeps it: changing
+      // it is a decision for the organisation's Access screen, where its scope is shown.
+      if (project == null) {
+        Optional<Tenancy.Membership> orgWide =
+            memberships.stream()
+                .filter(m -> m.userId().equals(userId) && m.projectId() == null)
+                .findFirst();
+        if (orgWide.isPresent()) {
+          String held =
+              access.role(tenant.id(), orgWide.get().roleId()).map(Tenancy.Role::name).orElse("a role");
+          throw ServiceException.conflict(
+              email + " already holds " + held + " across " + tenant.name()
+                  + ". Change it on the organisation's Access screen.");
+        }
       }
     } else {
       String token = SecureTokens.random();
@@ -697,7 +785,7 @@ public class PlatformUseCases {
     // Widening to organisation-wide makes any project-scoped grant this person holds redundant.
     // Leaving them in place would show the same name twice on those rows and, worse, leave a
     // grant behind when the organisation-wide one is later revoked.
-    if (project == null) {
+    if (project == null && !orgAdmin) {
       memberships.stream()
           .filter(
               m ->
@@ -718,9 +806,11 @@ public class PlatformUseCases {
 
     recordPlatform(
         actor,
-        project == null ? "organisation.admin.added" : "project.admin.added",
+        orgAdmin
+            ? "organisation.orgadmin.added"
+            : project == null ? "organisation.admin.added" : "project.admin.added",
         tenant.id(),
-        "made " + email + " an administrator of " + where);
+        "made " + email + (orgAdmin ? " Org admin of " : " an administrator of ") + where);
 
     // The new administrator's own permissions changed, and so did the administrator list every
     // other member of the organisation can see.
@@ -777,6 +867,23 @@ public class PlatformUseCases {
   private List<UUID> adminRoleIds(UUID tenantId) {
     return access.roles(tenantId).stream()
         .filter(role -> role.permissions().contains(io.mtms.domain.PermissionKey.ADMIN_USERS_MANAGE))
+        .filter(role -> !isOrgAdminRole(role))
+        .map(Tenancy.Role::id)
+        .toList();
+  }
+
+  /**
+   * An Org admin role: oversight without editing roles. It invites people, so it holds
+   * {@code admin.users.manage}, but it does not administer the organisation and is listed apart.
+   */
+  private static boolean isOrgAdminRole(Tenancy.Role role) {
+    return role.permissions().contains(io.mtms.domain.PermissionKey.ORG_MONITOR)
+        && !role.permissions().contains(io.mtms.domain.PermissionKey.ADMIN_ROLES_MANAGE);
+  }
+
+  private List<UUID> orgAdminRoleIds(UUID tenantId) {
+    return access.roles(tenantId).stream()
+        .filter(PlatformUseCases::isOrgAdminRole)
         .map(Tenancy.Role::id)
         .toList();
   }

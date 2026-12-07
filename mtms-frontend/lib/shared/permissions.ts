@@ -25,6 +25,8 @@ export const PERMISSION_KEYS = [
   'admin.users.manage',
   'admin.roles.manage',
   'admin.audit.view',
+  'org.monitor',
+  'org.request',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
@@ -52,6 +54,8 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'admin.users.manage': 'Manage users',
   'admin.roles.manage': 'Manage roles',
   'admin.audit.view': 'View audit log',
+  'org.monitor': 'See every project and person',
+  'org.request': 'Send requests to project admins',
 };
 
 /** Grouping drives the layout of the Access screen's permission grid. */
@@ -67,6 +71,7 @@ export const PERMISSION_GROUPS: { label: string; keys: PermissionKey[] }[] = [
   { label: 'Sign-off', keys: ['prod.confirm', 'fni.date', 'fni.signoff'] },
   { label: 'Tickets', keys: ['ticket.manage'] },
   { label: 'Administration', keys: ['admin.users.manage', 'admin.roles.manage', 'admin.audit.view'] },
+  { label: 'Organisation', keys: ['org.monitor', 'org.request'] },
 ];
 
 // ---------------------------------------------------------------------------
@@ -96,9 +101,29 @@ export const SEEDED_ROLES: {
     name: 'Sub-admin',
     note: 'delegated',
     description: 'Everything the admin can do except creating projects and editing roles.',
+    // Oversight belongs to the owner and their Org admins, not to a delegate.
     permissions: PERMISSION_KEYS.filter(
-      (key) => key !== 'project.create' && key !== 'admin.roles.manage',
+      (key) =>
+        key !== 'project.create' &&
+        key !== 'admin.roles.manage' &&
+        key !== 'org.monitor' &&
+        key !== 'org.request',
     ),
+  },
+  {
+    key: 'orgadmin',
+    name: 'Org admin',
+    note: 'company owner',
+    description:
+      'Sees every project, person and request, sends requests to project admins, invites people and gives them project roles. Changes no work unless also given a role on a project.',
+    permissions: [
+      'project.view',
+      'project.members.manage',
+      'admin.users.manage',
+      'admin.audit.view',
+      'org.monitor',
+      'org.request',
+    ],
   },
   {
     key: 'release',

@@ -1,6 +1,6 @@
 # MTMS — project-management additions: plan
 
-Status: **Phases 0–4 done and pushed to `addn` (last commit c157e5b, 4 Dec 2026).** Legacy clean-up (V10) done 7 Dec 2026 (15af373). **Phase 5 (oversight) planned 7 Dec; 5a (accounts) built 7 Dec, not committed.**
+Status: **Phases 0–4 done and pushed to `addn` (last commit c157e5b, 4 Dec 2026).** Legacy clean-up (V10) done 7 Dec 2026 (15af373). **Phase 5 (oversight) planned 7 Dec; 5a (accounts) pushed b7cd2e2; 5b (Org admin) built 7 Dec, not committed.**
 
 ## Where the work happens
 
@@ -385,7 +385,7 @@ Projects always belong to an organisation.
   organisations, they do not work inside them" (`PlatformView`). This phase reverses that
   decision on purpose, because the super admin is to see everything.
 
-### 5a. People: one account per email, across organisations — BUILT 7 Dec (uncommitted)
+### 5a. People: one account per email, across organisations — DONE (b7cd2e2)
 
 Today a person is one `users` row **per organisation**: the same email in two organisations is
 two accounts, with two passwords and possibly two names. That changes:
@@ -445,7 +445,7 @@ two accounts, with two passwords and possibly two names. That changes:
   clashing name, an email as a name, switching, landing on the last organisation, and getting out
   of an organisation with no projects.
 
-### 5b. The Org admin role, and what the super admin sees
+### 5b. The Org admin role, and what the super admin sees — BUILT 7 Dec (uncommitted)
 
 - Two new permission keys:
   - `org.monitor`: the oversight screens (all projects, all people, all requests).
@@ -466,6 +466,33 @@ two accounts, with two passwords and possibly two names. That changes:
   opening of another organisation is written to the platform log.
 - The seeded roles in every existing organisation get the new keys where they belong. Admin
   gets both, because it already has every key.
+
+**As built (7 Dec), and where it differs from the above:**
+
+- V12 adds `org.monitor` and `org.request` to every organisation's Admin role and creates
+  the Org admin role (`orgadmin`). Sub-admin does not get them: oversight belongs to the owner.
+  `deploy/bootstrap.sql` seeds the same.
+- **Org admin on projects:** may give any role on one project to anybody **except
+  themselves**, and may change or remove project roles that hold more than they do. That is the
+  only exception to "nobody grants what they do not hold". Without it the owner could only hand
+  out Viewer. Getting a working role for themselves takes an Admin.
+- Making, changing or removing an Org admin needs an organisation-wide Admin (or the super
+  admin), so one Org admin cannot appoint another.
+- The console lists **Org admins** on their own row under each organisation, with add and remove.
+  They are not counted as administrators (that list is now roles with `admin.users.manage`,
+  minus Org-admin-shaped ones).
+- **Super admin:** holds view, audit, `org.monitor` and `org.request` in every organisation.
+  "Open" on the console seats their account in that organisation with **no role**, writes
+  `organisation.opened` to the platform log, and switches the session there. They see every
+  project, and changing work needs a role, as for anyone. Their existing repair powers (roles,
+  people, admins) are unchanged. Signing in afterwards lands where they were last, as for
+  everybody.
+- Tests: backend 337 (MySQL), including `OrgAdminTest` (11). Frontend 74. e2e-roles 682/682
+  (new Org admin and super-admin sections, repeatable on one database), access 69/69, shape 0
+  missing, cross-organisation 25/25. V12 applied to a copy of the 2 Dec dump.
+- Noticed on the 2 Dec dump: in production, the roles Release mgr, DevOps, QA and `engg`
+  hold **no permissions at all**. That is unrelated to this change, but anyone on them can see
+  nothing. Worth a look before the deploy.
 
 ### 5c. Oversight screens
 

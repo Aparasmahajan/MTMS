@@ -1331,6 +1331,8 @@ public final class SnapshotProjection {
     access.roles().forEach(role -> roleById.put(role.id(), role));
     Map<UUID, Tenancy.User> userById = new HashMap<>();
     access.users().forEach(user -> userById.put(user.id(), user));
+    // An Org admin places people on projects whatever they can do there. Same rule as the server.
+    boolean oversees = organisationPermissions(actor, access).contains("org.monitor");
 
     return access.memberships().stream()
         .filter(
@@ -1348,7 +1350,7 @@ public final class SnapshotProjection {
                       && !self
                       && user != null
                       && (user.isSuperAdmin()
-                          || access.memberships().stream()
+                          || !oversees && access.memberships().stream()
                               .filter(m -> m.userId().equals(user.id()))
                               .filter(m -> m.projectId() == null || m.projectId().equals(projectId))
                               .map(m -> roleById.get(m.roleId()))

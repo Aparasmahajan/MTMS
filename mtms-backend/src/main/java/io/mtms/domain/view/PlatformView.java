@@ -72,5 +72,6 @@ public record PlatformView(Me me, List<Organisation> organisations, List<Audit.P
       int subModuleCount,
       List<Administrator> admins,
       List<ProjectAdministrator> orgWideAdmins,
+      List<ProjectAdministrator> orgAdmins,
       List<ProjectSummary> projects) {}
 }

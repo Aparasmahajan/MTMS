@@ -97,7 +97,7 @@ START TRANSACTION;
 INSERT INTO tenants (id, name, slug, status, created_at)
 VALUES (@tenant_id, @org_name, @org_slug, 'active', CURRENT_TIMESTAMP(6));
 
--- The admin role, holding all eighteen permission keys.
+-- The admin role, holding every permission key.
 --
 -- The list is JSON because the permission vocabulary is application-level and changes with
 -- releases — see the note on `roles` in the schema. It is written out in full rather than
@@ -131,8 +131,25 @@ VALUES (
     'ticket.manage',
     'admin.users.manage',
     'admin.roles.manage',
-    'admin.audit.view'
+    'admin.audit.view',
+    'org.monitor',
+    'org.request'
   )
+);
+
+-- The Org admin role (V12): the company owner. Sees every project, person and request, invites
+-- people and gives them project roles, and changes no work unless given a role on a project.
+INSERT INTO roles (id, tenant_id, `key`, name, note, description, is_system, permissions)
+VALUES (
+  UUID(),
+  @tenant_id,
+  'orgadmin',
+  'Org admin',
+  'company owner',
+  'Sees every project, person and request, sends requests to project admins, invites people and gives them project roles. Changes no work unless also given a role on a project.',
+  TRUE,
+  JSON_ARRAY('project.view', 'project.members.manage', 'admin.users.manage',
+             'admin.audit.view', 'org.monitor', 'org.request')
 );
 
 -- The account, then its seat in the organisation, invited rather than active.

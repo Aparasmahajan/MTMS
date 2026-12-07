@@ -56,6 +56,11 @@ export interface OrganisationView {
    * Optional because the static demo's runtime does not send it yet; read it with `?? []`.
    */
   org_wide_admins?: ProjectAdminView[];
+  /**
+   * Org admins: the company owner and whoever they share it with. They see every project and
+   * person and staff the projects, but are not administrators. Optional for older servers.
+   */
+  org_admins?: ProjectAdminView[];
   projects: PlatformProjectView[];
 }
 
