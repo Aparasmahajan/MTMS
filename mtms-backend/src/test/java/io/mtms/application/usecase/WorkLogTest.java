@@ -109,7 +109,7 @@ class WorkLogTest {
   private UUID subModule(String name) {
     UUID id = UUID.randomUUID();
     subModules.insert(
-        new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, Instant.now()));
+        new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, Instant.now()));
     return id;
   }
 

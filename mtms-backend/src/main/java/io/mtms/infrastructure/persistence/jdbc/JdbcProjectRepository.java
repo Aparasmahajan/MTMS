@@ -485,7 +485,6 @@ public class JdbcProjectRepository implements ProjectRepository {
             Rows.MODULE,
             projectId),
         stageLabels.stream().map(label -> new Projects.Stage(stageId(label), label)).toList(),
-        List.copyOf(lists.getOrDefault("owners", List.of())),
         List.copyOf(lists.getOrDefault("link_types", List.of())),
         jdbc.query(
             """

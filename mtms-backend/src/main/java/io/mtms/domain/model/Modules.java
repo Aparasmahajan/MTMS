@@ -73,7 +73,6 @@ public final class Modules {
       String moduleName,
       String name,
       UUID libraryEntryId,
-      String owner,
       LocalDate fniTargetDate,
       Instant fniClosedAt,
       String fniClosedBy,

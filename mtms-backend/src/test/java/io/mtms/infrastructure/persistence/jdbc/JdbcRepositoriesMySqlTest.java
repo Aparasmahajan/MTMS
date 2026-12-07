@@ -252,8 +252,7 @@ class JdbcRepositoriesMySqlTest {
       UUID subModuleId = UUID.randomUUID();
       subModules.insert(
           new Modules.SubModule(
-              subModuleId, PROJECT, "SBC", "5_ADDITION_DELETION", null, "Paras",
-              LocalDate.of(2026, 9, 30), null, null, NOW));
+              subModuleId, PROJECT, "SBC", "5_ADDITION_DELETION", null, LocalDate.of(2026, 9, 30), null, null, NOW));
 
       Modules.SubModule read = subModules.find(PROJECT, subModuleId).orElseThrow();
       assertEquals("SBC", read.moduleName());
@@ -268,8 +267,8 @@ class JdbcRepositoriesMySqlTest {
       UUID PROJECT = newProject();
       UUID first = UUID.randomUUID();
       UUID second = UUID.randomUUID();
-      subModules.insert(new Modules.SubModule(first, PROJECT, "CFX", "128_TGRP", null, null, null, null, null, NOW));
-      subModules.insert(new Modules.SubModule(second, PROJECT, "CFX", "131_CODEC", null, null, null, null, null, NOW));
+      subModules.insert(new Modules.SubModule(first, PROJECT, "CFX", "128_TGRP", null, null, null, null, NOW));
+      subModules.insert(new Modules.SubModule(second, PROJECT, "CFX", "131_CODEC", null, null, null, null, NOW));
 
       Integer moduleRows =
           jdbc.queryForObject(
@@ -284,7 +283,7 @@ class JdbcRepositoriesMySqlTest {
     void cellUpsert() {
       UUID PROJECT = newProject();
       UUID subModuleId = UUID.randomUUID();
-      subModules.insert(new Modules.SubModule(subModuleId, PROJECT, "DSR", "10006_HOST", null, null, null, null, null, NOW));
+      subModules.insert(new Modules.SubModule(subModuleId, PROJECT, "DSR", "10006_HOST", null, null, null, null, NOW));
 
       UUID subId = UUID.randomUUID();
       subModules.insertSubActivity(new Modules.SubActivity(subId, subModuleId, "Addition", 0));
@@ -311,7 +310,7 @@ class JdbcRepositoriesMySqlTest {
     void offVocabulary() {
       UUID PROJECT = newProject();
       UUID subModuleId = UUID.randomUUID();
-      subModules.insert(new Modules.SubModule(subModuleId, PROJECT, "EIR", "1030_IMEI", null, null, null, null, null, NOW));
+      subModules.insert(new Modules.SubModule(subModuleId, PROJECT, "EIR", "1030_IMEI", null, null, null, null, NOW));
       subModules.upsertCell(new Modules.Cell(subModuleId, null, "oh", "created", "Paras", NOW));
       subModules.upsertCell(new Modules.Cell(subModuleId, null, "oh", "created", "Paras", NOW));
 
@@ -344,7 +343,7 @@ class JdbcRepositoriesMySqlTest {
       UUID subModuleId = UUID.randomUUID();
       subModules.insert(
           new Modules.SubModule(
-              subModuleId, PROJECT, "SBC", "147_SIP_FILTER", null, "Sanjay", null, null, null, NOW));
+              subModuleId, PROJECT, "SBC", "147_SIP_FILTER", null, null, null, null, NOW));
 
       UUID subActivityId = UUID.randomUUID();
       subModules.insertSubActivity(new Modules.SubActivity(subActivityId, subModuleId, "Addition", 0));
@@ -376,7 +375,7 @@ class JdbcRepositoriesMySqlTest {
       UUID mine = newProject();
       UUID theirs = newProject();
       subModules.insert(
-          new Modules.SubModule(UUID.randomUUID(), theirs, "CFX", "OTHER", null, null, null, null, null, NOW));
+          new Modules.SubModule(UUID.randomUUID(), theirs, "CFX", "OTHER", null, null, null, null, NOW));
 
       assertTrue(projects.load(TENANT, mine).orElseThrow().subModules().isEmpty());
       assertEquals(1, projects.load(TENANT, theirs).orElseThrow().subModules().size());
@@ -399,9 +398,9 @@ class JdbcRepositoriesMySqlTest {
       assertEquals(0, projects.subModuleCounts(TENANT).get(PROJECT));
 
       subModules.insert(
-          new Modules.SubModule(UUID.randomUUID(), PROJECT, "SBC", "A", null, null, null, null, null, NOW));
+          new Modules.SubModule(UUID.randomUUID(), PROJECT, "SBC", "A", null, null, null, null, NOW));
       subModules.insert(
-          new Modules.SubModule(UUID.randomUUID(), PROJECT, "SBC", "B", null, null, null, null, null, NOW));
+          new Modules.SubModule(UUID.randomUUID(), PROJECT, "SBC", "B", null, null, null, null, NOW));
       // Two sub-modules on one module. Counting modules would say 1.
       assertEquals(2, projects.subModuleCounts(TENANT).get(PROJECT));
     }
@@ -417,7 +416,7 @@ class JdbcRepositoriesMySqlTest {
       UUID PROJECT = newProject();
       var entries = new JdbcSupportRepositories.AuditEntries(jdbc);
       UUID subModuleId = UUID.randomUUID();
-      subModules.insert(new Modules.SubModule(subModuleId, PROJECT, "MRF", "Announcement", null, null, null, null, null, NOW));
+      subModules.insert(new Modules.SubModule(subModuleId, PROJECT, "MRF", "Announcement", null, null, null, null, NOW));
 
       entries.append(
           new Audit.AuditEntry(
@@ -454,7 +453,7 @@ class JdbcRepositoriesMySqlTest {
     private UUID subModule(UUID projectId, String name) {
       UUID id = UUID.randomUUID();
       subModules.insert(
-          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, NOW));
+          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, NOW));
       return id;
     }
 
@@ -647,14 +646,14 @@ class JdbcRepositoriesMySqlTest {
       UUID project = newProject();
       UUID id = UUID.randomUUID();
       subModules.insert(
-          new Modules.SubModule(id, project, "SBC", "ACTIVITY_MOVE", null, "Paras", null, null, null, NOW));
+          new Modules.SubModule(id, project, "SBC", "ACTIVITY_MOVE", null, null, null, null, NOW));
       subModules.upsertCell(new Modules.Cell(id, null, "filecr_prod", "prod", "Narayana", NOW));
 
       Modules.SubModule current = subModules.find(project, id).orElseThrow();
       subModules.update(
           new Modules.SubModule(
               current.id(), current.projectId(), "CFX", current.name(), current.libraryEntryId(),
-              current.owner(), current.fniTargetDate(), current.fniClosedAt(), current.fniClosedBy(),
+              current.fniTargetDate(), current.fniClosedAt(), current.fniClosedBy(),
               current.createdAt()));
 
       assertEquals("CFX", subModules.find(project, id).orElseThrow().moduleName());
@@ -1106,7 +1105,7 @@ class JdbcRepositoriesMySqlTest {
     private UUID subModule(UUID projectId, String name) {
       UUID id = UUID.randomUUID();
       subModules.insert(
-          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, NOW));
+          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, NOW));
       return id;
     }
 
@@ -1227,7 +1226,7 @@ class JdbcRepositoriesMySqlTest {
     private UUID subModule(UUID projectId, String name) {
       UUID id = UUID.randomUUID();
       subModules.insert(
-          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, NOW));
+          new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, NOW));
       return id;
     }
 
@@ -1314,7 +1313,7 @@ class JdbcRepositoriesMySqlTest {
       var before = subModules.find(project, sm).orElseThrow();
       subModules.update(
           new Modules.SubModule(sm, project, "SBC", "RENAMED_" + sm.toString().substring(0, 4), null,
-              null, null, null, null, before.createdAt()));
+              null, null, null, before.createdAt()));
       assertTrue(subModules.find(project, sm).orElseThrow().name().startsWith("RENAMED_"));
     }
   }

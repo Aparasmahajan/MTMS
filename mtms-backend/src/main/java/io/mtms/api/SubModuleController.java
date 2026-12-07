@@ -35,7 +35,7 @@ public class SubModuleController {
   }
 
   public record CreateSubModuleRequest(
-      @NotBlank String moduleName, @NotBlank String name, String owner, Boolean addToLibrary) {}
+      @NotBlank String moduleName, @NotBlank String name, Boolean addToLibrary) {}
 
   @PostMapping
   public ApiResponse.Success<Snapshot> create(
@@ -44,16 +44,15 @@ public class SubModuleController {
         actor,
         request.moduleName(),
         request.name(),
-        request.owner(),
         Boolean.TRUE.equals(request.addToLibrary()));
     return ApiResponse.ok(snapshots.of(actor));
   }
 
   /**
-   * Edits a sub-module: its owner, its target date, and which module it sits on.
+   * Edits a sub-module: its name, its target date, and which module it sits on.
    *
    * <p>Taken as a raw {@link JsonNode} rather than a record because the fields are
-   * <em>tri-state</em>: absent, present-and-null, or present-with-a-value. Clearing an owner
+   * <em>tri-state</em>: absent, present-and-null, or present-with-a-value. Clearing a date
    * sends {@code null}, which a record cannot distinguish from not mentioning it — and the two
    * mean different things, and are governed by different permissions.
    */
@@ -61,15 +60,12 @@ public class SubModuleController {
   public ApiResponse.Success<Snapshot> update(
       @PathVariable("id") UUID subModuleId, @RequestBody JsonNode body, Actor actor) {
 
-    boolean ownerPresent = body.has("owner");
     boolean datePresent = body.has("fni_target_date");
     boolean modulePresent = body.has("module_name");
 
     modules.setFields(
         actor,
         subModuleId,
-        ownerPresent && !body.get("owner").isNull() ? body.get("owner").asText() : null,
-        ownerPresent,
         datePresent && !body.get("fni_target_date").isNull()
             ? body.get("fni_target_date").asText()
             : null,

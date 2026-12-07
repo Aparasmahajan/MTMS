@@ -45,7 +45,7 @@ class ProjectsTest {
 
   private static Projects.ProjectConfig configWith(Projects.Environment... environments) {
     return new Projects.ProjectConfig(
-        PROJECT, List.of(), List.of(), List.of(), List.of(), List.of(environments));
+        PROJECT, List.of(), List.of(), List.of(), List.of(environments));
   }
 
   @Nested

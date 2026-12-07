@@ -110,7 +110,7 @@ class RolesAndOwnersTest {
     subModuleId = UUID.randomUUID();
     subModules.insert(
         new Modules.SubModule(
-            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, null, Instant.now()));
+            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, Instant.now()));
 
     adminRoleId = role("admin", "Admin");
     qaRoleId = role("qa", "QA");

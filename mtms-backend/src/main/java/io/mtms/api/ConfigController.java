@@ -167,7 +167,14 @@ public class ConfigController {
   public ApiResponse.Success<Snapshot> changeListValue(
       @Valid @RequestBody ListValueRequest request, Actor actor) {
 
-    Projects.ConfigList list = Projects.ConfigList.fromWire(request.list());
+    Projects.ConfigList list;
+    try {
+      list = Projects.ConfigList.fromWire(request.list());
+    } catch (IllegalArgumentException e) {
+      // "owners" lands here too: that list was dropped in V10, and an old tab may still send it.
+      throw ServiceException.validation(
+          "There is no list called \"" + request.list() + "\". Lists: modules, stages, link_types.");
+    }
     String action =
         request.action() == null ? "add" : request.action().trim().toLowerCase(Locale.ROOT);
 

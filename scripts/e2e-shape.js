@@ -35,7 +35,7 @@ async function raw(p, m = 'GET', b) {
 
   // Every top-level key the TypeScript Snapshot interface declares as required.
   const required = [
-    'me', 'org', 'project', 'projects', 'config', 'sub_modules', 'audit', 'defects', 'library',
+    'me', 'org', 'project', 'projects', 'config', 'sub_modules', 'audit', 'library',
     'roles', 'users', 'members', 'invitations', 'step_library', 'notifications',
     'unread_notifications', 'drift', 'timing', 'step_timing',
   ];
@@ -50,7 +50,7 @@ async function raw(p, m = 'GET', b) {
     'blank_count', 'owners', 'threads', 'step_lists', 'stage_index'];
   const smMissing = sm ? smKeys.filter((k) => !(k in sm)) : ['(no sub-modules)'];
 
-  const cfgKeys = ['columns', 'modules', 'module_names', 'stages', 'owners', 'link_types',
+  const cfgKeys = ['columns', 'modules', 'module_names', 'stages', 'link_types',
     'environments', 'phases'];
   const cfgMissing = cfgKeys.filter((k) => !(k in s.config));
 

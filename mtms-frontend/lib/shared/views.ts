@@ -61,7 +61,6 @@ export interface SubModuleView {
   id: string;
   module_name: string;
   name: string;
-  owner: string | null;
   fni_target_date: string | null;
   closed: boolean;
   closed_by: string | null;
@@ -598,7 +597,6 @@ export interface ConfigView {
   modules: ModuleView[];
   module_names: string[];
   stages: { id: string; label: string }[];
-  owners: string[];
   link_types: string[];
   environments: Environment[];
   phases: DefectPhase[];

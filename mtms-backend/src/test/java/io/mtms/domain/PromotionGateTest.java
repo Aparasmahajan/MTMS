@@ -35,7 +35,6 @@ class PromotionGateTest {
         "CFX",
         "module",
         null,
-        null,
         false,
         null,
         readiness,
