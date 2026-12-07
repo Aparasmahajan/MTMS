@@ -13,7 +13,139 @@ Ports: **API 6011**, **web app 6010**. JAR: `mtms-api-1.0.0-SNAPSHOT.jar`.
 
 ---
 
-## Right now — shipping the 18 Sept release
+## Right now — shipping the 7 Dec release
+
+**Not deployed yet.** Built from `addn` at `15af373`. Both halves changed, and **there are six
+migrations, V5 → V10**: production was at V4 in the 2 Dec dump. V10 deletes data, so this deploy
+starts with a backup and cannot be undone by putting the old files back.
+
+What is in it (PLAN.md has the detail):
+
+- **Team assignments**: several people per team on each module, sub-module and sub-activity,
+  with dates and status, plus the **My work** screen. This replaces the typed-in owner.
+- **Work log, leave and schedule**, and daily due-date reminders.
+- **Process stages**, set by an admin, with dates per sub-module. The **Pipeline** moves on its
+  own as deliverables are ticked.
+- **Tickets**: discussions become trackable, and defects are now one type of ticket.
+- **New navigation**: Overview, tabs on the sub-module and Configure screens, and an Admin menu.
+- **V10 clean-up**: drops the old `defects` table, the typed-in `sub_modules.owner` and the
+  "owners" list on Configure.
+
+The artefacts built for it:
+
+| | Bytes | md5 |
+|---|---|---|
+| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,814,070 | `553fc3d9470058e691d69a680c9c929d` |
+| `mtms-frontend.tar.gz` | 4,751,798 | `b6b1c14a4e37b0200ed153697d0bb6bd` |
+| `.next/BUILD_ID` | | `9Vri9AEEzz1ikMohAKzY3` |
+
+Tested before packaging: backend 313 tests (MySQL ones included), frontend 74, and
+`e2e-roles.js` 665/665 against a running service. The 2 Dec dump upgrades V4 → V10 cleanly.
+
+### 1. Back up first [server]
+
+V10 permanently removes the 3 original defect rows (their copies as tickets stay), every typed-in
+owner name (18 in the 2 Dec dump) and the "owners" list. The backup is the only way back.
+
+```bash
+mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-v10-$(date +%F).sql
+ls -la ~/mtms-before-v10-*.sql                     # not empty
+mysql -u mtms -p mtms -e "SELECT MAX(version) FROM flyway_schema_history WHERE success;"   # expect 4
+```
+
+Keep the files that are running now:
+
+```bash
+cp $API_DIR/$JAR $API_DIR/mtms-api.previous.jar
+cp $WEB_DIR/$WEB $WEB_DIR/mtms-frontend.previous.tar.gz
+```
+
+### 2. Copy and check [local, then server]
+
+```bash
+scp mtms-backend/target/$JAR mtms-frontend/$WEB devteamjava@HRMSPRODUCTION:~/mtms/
+```
+
+```bash
+md5sum ~/mtms/$JAR ~/mtms/$WEB                     # must match the table above
+mv ~/mtms/$JAR $API_DIR/ && mv ~/mtms/$WEB $WEB_DIR/
+```
+
+### 3. Optional: the reminder time zone [server]
+
+A daily job sends due-date reminders at 08:00. Without a zone that is 08:00 server time, which
+may be UTC. To send them at 08:00 IST, add this to `$ENV_FILE`:
+
+```bash
+MTMS_REMINDERS_ZONE="Asia/Kolkata"
+```
+
+If you add it, start step 4 with `pm2 start ~/mtms/ecosystem.config.js --update-env` instead of
+the restart line, because only that re-reads `mtms.env` (§0a).
+
+### 4. Restart [server]
+
+```bash
+pm2 stop mtms-api mtms-web
+cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
+pm2 restart mtms-api mtms-web --update-env && pm2 save
+```
+
+The first start runs the six migrations. On the dump they took about a second, so allow
+30 seconds before deciding it is stuck, and watch `pm2 logs mtms-api --lines 80 --nostream`
+for `now at version v10`.
+
+### 5. Check it is the new build [server]
+
+```bash
+curl -s -o /dev/null -w 'api %{http_code}\n' http://localhost:$API_PORT/actuator/health   # 200
+curl -s -o /dev/null -w 'web %{http_code}\n' http://localhost:$WEB_PORT/login             # 200
+mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHERE version >= 5;"   # 5..10, all 1
+mysql -u mtms -p mtms -e "SHOW TABLES LIKE 'defects';"                                    # empty
+cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                 # 9Vri9AEEzz1ikMohAKzY3
+```
+
+V5–V10 recorded as successful, with the API healthy, is the proof that the new jar is running:
+only the new jar carries those migrations. Do not use a 401-versus-404 check here. Security
+answers 401 to every unauthenticated path, including routes that do not exist.
+
+### 6. Use it [browser]
+
+Sign in as an admin, then as someone who is not one: a developer or QA account. Everything here
+has so far been tested by scripts only.
+
+- **Overview** opens and shows the delivery figures.
+- **Configure → Team & assignments**: assign someone to a module, and check it shows on that
+  person's **My work**.
+- **My work**: log time for today against a sub-activity.
+- **Tickets**: the old defects are there as type *Defect*. Raise one, move it a stage, comment.
+- **Matrix**: tick a deliverable that a process stage follows, and check the **Pipeline** card
+  moves.
+- **Configure → Workflow**: process stages are listed. Their column links are empty until an
+  admin sets them, because no migration sets any.
+
+### If it has to be undone
+
+Putting the old files back is **not enough**. The old jar reads and writes `sub_modules.owner`,
+which V10 dropped, so it would start and then fail on the first screen that shows a sub-module.
+Restore the backup into an empty schema, so that no V5–V10 tables are left behind to break the
+next deploy, and put the old files back with it:
+
+```bash
+pm2 stop mtms-api mtms-web
+mysql -u mtms -p -e "DROP DATABASE mtms; CREATE DATABASE mtms CHARACTER SET utf8mb4;"
+mysql -u mtms -p mtms < ~/mtms-before-v10-YYYY-MM-DD.sql
+cp $API_DIR/mtms-api.previous.jar $API_DIR/$JAR
+cp $WEB_DIR/mtms-frontend.previous.tar.gz $WEB_DIR/$WEB
+cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
+pm2 restart mtms-api mtms-web --update-env && pm2 save
+```
+
+Anything entered between the deploy and the restore is lost.
+
+---
+
+## Shipped 18 Sept
 
 **Deployed to HRMSPRODUCTION on 18 Sept and verified live** — both checksums matched on the
 server and pm2 restarted from them.

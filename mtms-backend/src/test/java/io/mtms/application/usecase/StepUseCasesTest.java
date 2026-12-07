@@ -95,7 +95,7 @@ class StepUseCasesTest {
     subModuleId = UUID.randomUUID();
     subModules.insert(
         new Modules.SubModule(
-            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, null, Instant.now()));
+            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, Instant.now()));
 
     qaRole = role("qa", "QA");
     devRole = role("dev", "Developer");
@@ -299,7 +299,7 @@ class StepUseCasesTest {
       UUID other = UUID.randomUUID();
       subModules.insert(
           new Modules.SubModule(
-              other, projectId, "SBC", "147_OTHER", null, null, null, null, null, Instant.now()));
+              other, projectId, "SBC", "147_OTHER", null, null, null, null, Instant.now()));
 
       useCases.createList(anand, Scope.SUB_MODULE, subModuleId, "a", true, List.of(ciq, test, prod));
       useCases.createList(anand, Scope.SUB_MODULE, other, "b", true, List.of(prod, test, ciq));

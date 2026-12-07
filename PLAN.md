@@ -1,6 +1,6 @@
 # MTMS — project-management additions: plan
 
-Status: **Phases 0–2.5 committed (3 Dec 2026); Phases 3–4 not started.**
+Status: **Phases 0–4 done and pushed to `addn` (last commit c157e5b, 4 Dec 2026).** Legacy clean-up (V10) done 7 Dec 2026, not committed.
 
 ## Where the work happens
 
@@ -300,7 +300,7 @@ the assignee and opener.
   Readiness buckets stay as a toggle and as the fallback. The sub-module header shows "at <stage>".
   Tests: backend 313, frontend 70, e2e 665/665; dump upgrade V4 → V9 clean.
 
-## Phase 4 — Navigation and screens — DONE (uncommitted)
+## Phase 4 — Navigation and screens — DONE (c157e5b)
 
 As built (frontend only, no migration):
 - **Top nav:** Overview · My work · Matrix · Pipeline · Schedule · Tickets · Drift, plus an
@@ -322,6 +322,21 @@ As built (frontend only, no migration):
   40 characters made a key the database rejected → 500. The UI now caps the derived key (40, or 24
   per-environment) and shows it; the server refuses over-long keys, labels and names with 422.
 - Tests: frontend 74, backend 313, e2e 667/667; every screen and tab renders on the real dump.
+
+## Clean-up — V10 — DONE (uncommitted)
+
+Done on 7 Dec 2026, earlier than the "one release later" first planned, at the user's request.
+- V10 drops the `defects` table, `threads.legacy_defect_id`, `sub_modules.owner`, and the "owners"
+  list in `project_config_entries`, and narrows that table's list CHECK to stages and link types.
+- The owner field is gone from the sub-module record, the API (create and PATCH ignore a stray
+  `owner`), the snapshot and the frontend types; the `was "X"` hint is gone. The "owners" config
+  list returns 422, not 500.
+- Upgrading the 2 Dec dump (3 defects, 18 typed owners, 7 owner names) runs V5 → V10 cleanly, and
+  the 3 defect tickets remain. **The typed owner names and the old defect rows are deleted for good:
+  back up before deploying.**
+- `e2e-sweep.js` and `e2e-shape.js` no longer use defects or the owner field (they had been stale
+  since Phase 3). The sweep still needs production-like data (a QA role, its own login).
+- Tests: backend 313, frontend 74, e2e-roles 665/665, e2e-shape 0 missing.
 
 ## How each phase is built
 

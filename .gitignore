@@ -1,2 +1,6 @@
 # Local backups of build outputs (jars, frontend bundles) — never committed.
 bkup/
+
+# Local archives and source data — not committed.
+MTMS.zip
+data/

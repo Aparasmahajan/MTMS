@@ -184,7 +184,6 @@ public final class Projects {
        */
       List<Modules.Module> modules,
       List<Stage> stages,
-      List<String> owners,
       List<String> linkTypes,
       List<Environment> environments) {
 
@@ -193,13 +192,12 @@ public final class Projects {
         UUID projectId,
         List<Modules.Module> modules,
         List<Stage> stages,
-        List<String> owners,
         List<String> linkTypes) {
-      this(projectId, modules, stages, owners, linkTypes, List.of());
+      this(projectId, modules, stages, linkTypes, List.of());
     }
 
     public static ProjectConfig empty(UUID projectId) {
-      return new ProjectConfig(projectId, List.of(), List.of(), List.of(), List.of(), List.of());
+      return new ProjectConfig(projectId, List.of(), List.of(), List.of(), List.of());
     }
 
     /**
@@ -242,11 +240,10 @@ public final class Projects {
     }
   }
 
-  /** Which of the four lists a Configure-screen edit is aimed at. */
+  /** Which of the three lists a Configure-screen edit is aimed at. */
   public enum ConfigList {
     MODULES("modules"),
     STAGES("stages"),
-    OWNERS("owners"),
     LINK_TYPES("link_types");
 
     private final String wire;

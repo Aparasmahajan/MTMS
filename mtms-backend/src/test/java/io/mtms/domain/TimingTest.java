@@ -34,7 +34,7 @@ class TimingTest {
 
   private static Modules.SubModule subModule(UUID id, Instant createdAt) {
     return new Modules.SubModule(
-        id, PROJECT, "SBC", "activity-" + id, null, null, null, null, null, createdAt);
+        id, PROJECT, "SBC", "activity-" + id, null, null, null, null, createdAt);
   }
 
   private static Modules.Cell done(UUID subModuleId, String columnKey, int daysLater) {

@@ -302,8 +302,6 @@ export function SubModuleScreen() {
             </span>
             <span style={{ fontSize: 13, color: 'var(--color-neutral-700)' }}>
               {assigneeLine(subModule.owners) ?? 'nobody assigned yet'}
-              {/* The old typed-in name, shown until somebody is assigned for real. */}
-              {subModule.owner && subModule.owners.length === 0 ? ` · was "${subModule.owner}"` : ''}
             </span>
           </div>
         </div>

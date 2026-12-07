@@ -67,8 +67,8 @@ public class SubModuleUseCases {
   }
 
   @Transactional
-  public UUID create(Actor actor, String moduleName, String name, String owner) {
-    return create(actor, moduleName, name, owner, false);
+  public UUID create(Actor actor, String moduleName, String name) {
+    return create(actor, moduleName, name, false);
   }
 
   /**
@@ -83,7 +83,7 @@ public class SubModuleUseCases {
    */
   @Transactional
   public UUID create(
-      Actor actor, String moduleName, String name, String owner, boolean addToLibrary) {
+      Actor actor, String moduleName, String name, boolean addToLibrary) {
     actor.require(PermissionKey.MODULE_CREATE);
     UUID projectId = actor.projectId();
 
@@ -114,7 +114,6 @@ public class SubModuleUseCases {
     Modules.SubModule module =
         new Modules.SubModule(
             UUID.randomUUID(), projectId, moduleName, name, libraryEntryId,
-            owner == null || owner.isBlank() ? null : owner,
             null, null, null, Instant.now());
 
     modules.insert(module);
@@ -133,21 +132,21 @@ public class SubModuleUseCases {
   }
 
   /**
-   * Sets the owner and the FNI target date.
+   * Sets the FNI target date and the module a sub-module sits on.
    *
-   * <p>The two are permissioned separately — a release manager sets dates, a team lead assigns
-   * owners — so each field is checked on its own rather than the method requiring both.
+   * <p>They are permissioned separately — a release manager sets dates, an editor moves
+   * sub-modules — so each field is checked on its own rather than the method requiring both.
+   * People are assigned through {@link OwnerUseCases}, not here.
    */
   @Transactional
-  public void setFields(Actor actor, UUID subModuleId, String owner, boolean ownerPresent,
+  public void setFields(Actor actor, UUID subModuleId,
       String fniTargetDate, boolean datePresent, String moduleName, boolean modulePresent) {
-    setFields(actor, subModuleId, owner, ownerPresent, fniTargetDate, datePresent, moduleName,
-        modulePresent, null);
+    setFields(actor, subModuleId, fniTargetDate, datePresent, moduleName, modulePresent, null);
   }
 
   /** @param name a new name for the sub-module; null leaves it. */
   @Transactional
-  public void setFields(Actor actor, UUID subModuleId, String owner, boolean ownerPresent,
+  public void setFields(Actor actor, UUID subModuleId,
       String fniTargetDate, boolean datePresent, String moduleName, boolean modulePresent,
       String name) {
 
@@ -176,16 +175,6 @@ public class SubModuleUseCases {
       }
     }
 
-    if (ownerPresent) {
-      actor.require(PermissionKey.MODULE_EDIT);
-      String before = module.owner() == null ? "unassigned" : module.owner();
-      String next = owner == null || owner.isBlank() ? null : owner;
-      updated = withOwner(updated, next);
-      support.record(
-          actor, projectId, Audit.Scope.MODULE, "MODULE",
-          "owner " + before + " → " + (next == null ? "unassigned" : next), module.id(), null);
-    }
-
     if (datePresent) {
       actor.require(PermissionKey.FNI_DATE);
       String before = module.fniTargetDate() == null ? "not set" : module.fniTargetDate().toString();
@@ -197,7 +186,7 @@ public class SubModuleUseCases {
           module.id(), null);
     }
 
-    if (ownerPresent || datePresent || modulePresent || renamed) {
+    if (datePresent || modulePresent || renamed) {
       modules.update(updated);
       support.bump(projectId);
     }
@@ -225,7 +214,7 @@ public class SubModuleUseCases {
     }
     return new Modules.SubModule(
         module.id(), module.projectId(), module.moduleName(), next, module.libraryEntryId(),
-        module.owner(), module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
+        module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
         module.createdAt());
   }
 
@@ -262,7 +251,7 @@ public class SubModuleUseCases {
 
     return new Modules.SubModule(
         module.id(), module.projectId(), next, module.name(), module.libraryEntryId(),
-        module.owner(), module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
+        module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
         module.createdAt());
   }
 
@@ -446,7 +435,7 @@ public class SubModuleUseCases {
     Modules.SubModule module =
         new Modules.SubModule(
             UUID.randomUUID(), projectId, entry.moduleName(), entry.name(), entry.id(),
-            null, null, null, null, Instant.now());
+            null, null, null, Instant.now());
     modules.insert(module);
 
     int order = 0;
@@ -492,16 +481,9 @@ public class SubModuleUseCases {
     }
   }
 
-  private static Modules.SubModule withOwner(Modules.SubModule module, String owner) {
-    return new Modules.SubModule(
-        module.id(), module.projectId(), module.moduleName(), module.name(), module.libraryEntryId(),
-        owner, module.fniTargetDate(), module.fniClosedAt(), module.fniClosedBy(),
-        module.createdAt());
-  }
-
   private static Modules.SubModule withTargetDate(Modules.SubModule module, LocalDate date) {
     return new Modules.SubModule(
         module.id(), module.projectId(), module.moduleName(), module.name(), module.libraryEntryId(),
-        module.owner(), date, module.fniClosedAt(), module.fniClosedBy(), module.createdAt());
+        date, module.fniClosedAt(), module.fniClosedBy(), module.createdAt());
   }
 }
