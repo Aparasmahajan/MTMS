@@ -208,7 +208,6 @@ public class InMemoryProjectRepository implements ProjectRepository {
                 .map(module -> module.id().equals(moduleId) ? module.withDescription(description) : module)
                 .toList(),
             current.stages(),
-            current.owners(),
             current.linkTypes(),
             current.environments()));
   }
@@ -335,7 +334,6 @@ public class InMemoryProjectRepository implements ProjectRepository {
         config.projectId(),
         config.modules(),
         config.stages(),
-        config.owners(),
         config.linkTypes(),
         environments);
   }
@@ -356,14 +354,11 @@ public class InMemoryProjectRepository implements ProjectRepository {
         }
         yield new Projects.ProjectConfig(
             config.projectId(), List.copyOf(modules), config.stages(),
-            config.owners(), config.linkTypes(), config.environments());
+            config.linkTypes(), config.environments());
       }
-      case OWNERS -> new Projects.ProjectConfig(
-          config.projectId(), config.modules(), config.stages(),
-          append(config.owners(), value), config.linkTypes(), config.environments());
       case LINK_TYPES -> new Projects.ProjectConfig(
           config.projectId(), config.modules(), config.stages(),
-          config.owners(), append(config.linkTypes(), value), config.environments());
+          append(config.linkTypes(), value), config.environments());
       case STAGES -> {
         List<Projects.Stage> stages = new ArrayList<>(config.stages());
         // The stage id is derived from the label so reordering is a list operation rather
@@ -374,7 +369,7 @@ public class InMemoryProjectRepository implements ProjectRepository {
         }
         yield new Projects.ProjectConfig(
             config.projectId(), config.modules(), List.copyOf(stages),
-            config.owners(), config.linkTypes(), config.environments());
+            config.linkTypes(), config.environments());
       }
     };
   }
@@ -389,19 +384,16 @@ public class InMemoryProjectRepository implements ProjectRepository {
       case MODULES -> new Projects.ProjectConfig(
           config.projectId(),
           config.modules().stream().filter(module -> !module.name().equals(value)).toList(),
-          config.stages(), config.owners(), config.linkTypes(), config.environments());
-      case OWNERS -> new Projects.ProjectConfig(
-          config.projectId(), config.modules(), config.stages(),
-          remove(config.owners(), value), config.linkTypes(), config.environments());
+          config.stages(), config.linkTypes(), config.environments());
       case LINK_TYPES -> new Projects.ProjectConfig(
           config.projectId(), config.modules(), config.stages(),
-          config.owners(), remove(config.linkTypes(), value), config.environments());
+          remove(config.linkTypes(), value), config.environments());
       case STAGES -> new Projects.ProjectConfig(
           config.projectId(), config.modules(),
           config.stages().stream()
               .filter(stage -> !stage.label().equals(value) && !stage.id().equals(value))
               .toList(),
-          config.owners(), config.linkTypes(), config.environments());
+          config.linkTypes(), config.environments());
     };
   }
 

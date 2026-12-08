@@ -240,7 +240,7 @@ public class CellUseCases {
       modules.update(
           new Modules.SubModule(
               module.id(), module.projectId(), module.moduleName(), module.name(),
-              module.libraryEntryId(), module.owner(), module.fniTargetDate(),
+              module.libraryEntryId(), module.fniTargetDate(),
               Instant.now(), actor.who(), module.createdAt()));
 
       support.emit(
@@ -256,7 +256,7 @@ public class CellUseCases {
       modules.update(
           new Modules.SubModule(
               module.id(), module.projectId(), module.moduleName(), module.name(),
-              module.libraryEntryId(), module.owner(), module.fniTargetDate(),
+              module.libraryEntryId(), module.fniTargetDate(),
               null, null, module.createdAt()));
     }
 

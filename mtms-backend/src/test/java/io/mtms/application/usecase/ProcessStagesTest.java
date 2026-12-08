@@ -103,7 +103,7 @@ class ProcessStagesTest {
     subModuleId = UUID.randomUUID();
     subModules.insert(
         new Modules.SubModule(
-            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, null, Instant.now()));
+            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, Instant.now()));
 
     adminId = user("Paras");
     smeId = user("Asha");
@@ -296,7 +296,7 @@ class ProcessStagesTest {
     Modules.SubModule closed = subModules.find(projectId, subModuleId).orElseThrow();
     subModules.update(
         new Modules.SubModule(
-            closed.id(), projectId, closed.moduleName(), closed.name(), null, null, null,
+            closed.id(), projectId, closed.moduleName(), closed.name(), null, null,
             Instant.now(), "Paras", closed.createdAt()));
     ServiceException refused =
         assertThrows(ServiceException.class, () -> process.update(admin(), subModuleId, stage, status("done")));
@@ -320,23 +320,23 @@ class ProcessStagesTest {
   void renameKeepsIdentityUnique() {
     UUID other = UUID.randomUUID();
     subModules.insert(
-        new Modules.SubModule(other, projectId, "SBC", "6_ROUTING", null, null, null, null, null, Instant.now()));
+        new Modules.SubModule(other, projectId, "SBC", "6_ROUTING", null, null, null, null, Instant.now()));
 
-    modules.setFields(admin(), subModuleId, null, false, null, false, null, false, "5_SIP_FILTER_V2");
+    modules.setFields(admin(), subModuleId, null, false, null, false, "5_SIP_FILTER_V2");
     assertEquals("5_SIP_FILTER_V2", subModules.find(projectId, subModuleId).orElseThrow().name());
 
     ServiceException clash =
         assertThrows(
             ServiceException.class,
-            () -> modules.setFields(admin(), subModuleId, null, false, null, false, null, false, "6_ROUTING"));
+            () -> modules.setFields(admin(), subModuleId, null, false, null, false, "6_ROUTING"));
     assertEquals(ServiceException.Code.CONFLICT, clash.code());
 
     assertThrows(
         ServiceException.class,
-        () -> modules.setFields(member(devId, "Dhruv"), subModuleId, null, false, null, false, null, false, "x"));
+        () -> modules.setFields(member(devId, "Dhruv"), subModuleId, null, false, null, false, "x"));
     assertThrows(
         ServiceException.class,
-        () -> modules.setFields(admin(), subModuleId, null, false, null, false, null, false, "  "));
+        () -> modules.setFields(admin(), subModuleId, null, false, null, false, "  "));
   }
 
   // --- Stages that follow deliverables ---------------------------------------

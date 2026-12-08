@@ -93,15 +93,11 @@ const snap = async () => (await raw('/api/v1/snapshot')).json.data;
   });
 
   // --- Sub-module screen ----------------------------------------------------
-  await call('sub-module · set owner', `/api/v1/sub-modules/${subModule.id}`, 'PATCH', {
-    owner: 'Ritu',
-  });
   await call('sub-module · set target date', `/api/v1/sub-modules/${subModule.id}`, 'PATCH', {
     fni_target_date: '2026-12-01',
   });
   const afterFields = await snap();
   const smNow = afterFields.sub_modules.find((m) => m.id === subModule.id);
-  check('sub-module · owner actually saved', smNow.owner === 'Ritu', `owner is ${smNow.owner}`);
   check(
     'sub-module · date actually saved',
     smNow.fni_target_date === '2026-12-01',
@@ -239,19 +235,19 @@ const snap = async () => (await raw('/api/v1/snapshot')).json.data;
 
   // --- Configure ------------------------------------------------------------
   await call('configure · add a list value', '/api/v1/config/lists', 'POST', {
-    list: 'owners',
+    list: 'link_types',
     action: 'add',
-    value: 'E2E Person',
+    value: 'E2E link',
   });
   const s7 = await snap();
-  check('configure · value actually added', s7.config.owners.includes('E2E Person'), 'not in owners');
+  check('configure · value actually added', s7.config.link_types.includes('E2E link'), 'not in link types');
   await call('configure · remove it again', '/api/v1/config/lists', 'POST', {
-    list: 'owners',
+    list: 'link_types',
     action: 'remove',
-    value: 'E2E Person',
+    value: 'E2E link',
   });
   const s8 = await snap();
-  check('configure · value actually removed', !s8.config.owners.includes('E2E Person'), 'still there');
+  check('configure · value actually removed', !s8.config.link_types.includes('E2E link'), 'still there');
 
   await call('configure · rename the vocabulary', '/api/v1/config/vocabulary', 'PATCH', {
     module_label: 'Node',
@@ -314,21 +310,7 @@ const snap = async () => (await raw('/api/v1/snapshot')).json.data;
   });
   await call('access · reset a password', `/api/v1/users/${someone.id}/reset-password`, 'POST');
 
-  // --- Defects --------------------------------------------------------------
-  await call('defects · raise one', '/api/v1/defects', 'POST', {
-    sub_module_id: subModule.id,
-    phase: 'Staging test',
-    severity: 'High',
-    description: 'E2E defect',
-    ticket_key: 'TMS-1',
-    child_req_id: '',
-  });
   const s12 = await snap();
-  const defect = s12.defects.find((d) => d.description === 'E2E defect');
-  check('defects · visible', !!defect, 'not in defects');
-  if (defect) {
-    await call('defects · move it on', `/api/v1/defects/${defect.id}`, 'PATCH', {});
-  }
 
   // --- Library --------------------------------------------------------------
   // An entry already tracked here is a 409 by design, so clone one that is not.

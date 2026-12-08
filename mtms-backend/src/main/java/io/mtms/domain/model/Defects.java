@@ -7,8 +7,8 @@ import java.util.UUID;
 /**
  * The value lists a defect ticket uses: where it was found and how bad it is.
  *
- * <p>Defects are a type of ticket now (see {@link Tickets}); the old {@code defects} table is no
- * longer read or written and is dropped once its copy has been checked.
+ * <p>Defects are a type of ticket now (see {@link Tickets}); the old {@code defects}
+ * table was dropped in V10.
  */
 public final class Defects {
 

@@ -176,7 +176,6 @@ final class Rows {
               rs.getString("module_name"),
               rs.getString("name"),
               Sql.uuid(rs, "library_entry_id"),
-              rs.getString("owner"),
               Sql.date(rs, "fni_target_date"),
               Sql.instant(rs, "fni_closed_at"),
               rs.getString("fni_closed_by"),

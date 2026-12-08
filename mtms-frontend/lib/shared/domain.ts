@@ -187,13 +187,12 @@ export const ProjectConfig = z.object({
   project_id: uuid,
   module_names: z.array(z.string().min(1).max(40)).default([]),
   stages: z.array(Stage).default([]),
-  owners: z.array(z.string().min(1).max(120)).default([]),
   link_types: z.array(z.string().min(1).max(40)).default([]),
   environments: z.array(Environment).default([]),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
-export const ConfigList = z.enum(['modules', 'stages', 'owners', 'link_types']);
+export const ConfigList = z.enum(['modules', 'stages', 'link_types']);
 export type ConfigList = z.infer<typeof ConfigList>;
 
 // ---------------------------------------------------------------------------
@@ -212,7 +211,6 @@ export const SubModule = z.object({
   name: z.string().min(1).max(240),
   /** The library entry this was cloned from, if any. */
   library_entry_id: uuid.nullable().default(null),
-  owner: z.string().max(120).nullable().default(null),
   /** The PM's target date for prod loading. Surfaces as the matrix `Target` column. */
   fni_target_date: isoDate.nullable().default(null),
   /** Set only by the FNI sign-off, which is gated server-side. */

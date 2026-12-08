@@ -31,10 +31,8 @@ import java.util.UUID;
  *
  * <p><strong>An owner is a real account, not a typed-in name.</strong> That is the change from
  * what this replaces, and it is the whole reason notifications and @mentions become possible:
- * nothing can ever be sent to a name. The old {@code sub_modules.owner} column still holds the
- * names people typed and is still shown on the matrix; it is superseded by this and is not
- * written by it, because converting one to the other is a change to existing data rather than a
- * new field.
+ * nothing can ever be sent to a name. The typed-in {@code sub_modules.owner} column it replaced
+ * was dropped in V10.
  */
 public final class Owners {
 

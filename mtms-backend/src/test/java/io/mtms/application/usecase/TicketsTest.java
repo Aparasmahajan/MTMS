@@ -132,7 +132,7 @@ class TicketsTest {
     subModuleId = UUID.randomUUID();
     subModules.insert(
         new Modules.SubModule(
-            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, null, Instant.now()));
+            subModuleId, projectId, "SBC", "5_SIP_FILTER", null, null, null, null, Instant.now()));
     Tickets.defaultStages(projectId, START).forEach(ticketRows::insertStage);
 
     adminId = user("Paras");

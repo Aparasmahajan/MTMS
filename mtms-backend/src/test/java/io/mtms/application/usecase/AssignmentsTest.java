@@ -104,7 +104,7 @@ class AssignmentsTest {
   private UUID subModule(String name) {
     UUID id = UUID.randomUUID();
     subModules.insert(
-        new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, null, Instant.now()));
+        new Modules.SubModule(id, projectId, "SBC", name, null, null, null, null, Instant.now()));
     return id;
   }
 
@@ -233,7 +233,7 @@ class AssignmentsTest {
     void laterSubModules() {
       assignDev(Scope.MODULE, moduleId, bhavnish, true);
 
-      UUID created = subModuleUseCases.create(manager(), "SBC", "NEW_ONE", null);
+      UUID created = subModuleUseCases.create(manager(), "SBC", "NEW_ONE");
 
       List<Owners.Owner> rows = on(Scope.SUB_MODULE, created);
       assertEquals(1, rows.size());
@@ -245,7 +245,7 @@ class AssignmentsTest {
     @DisplayName("without cascade, a module assignment stays on the module")
     void noCascade() {
       assignDev(Scope.MODULE, moduleId, bhavnish, false);
-      UUID created = subModuleUseCases.create(manager(), "SBC", "NEW_ONE", null);
+      UUID created = subModuleUseCases.create(manager(), "SBC", "NEW_ONE");
 
       assertTrue(on(Scope.SUB_MODULE, subModuleId).isEmpty());
       assertTrue(on(Scope.SUB_MODULE, created).isEmpty());

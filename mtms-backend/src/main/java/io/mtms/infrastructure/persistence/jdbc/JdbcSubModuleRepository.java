@@ -80,12 +80,12 @@ public class JdbcSubModuleRepository implements SubModuleRepository {
   public void insert(Modules.SubModule module) {
     jdbc.update(
         """
-        INSERT INTO sub_modules (id, project_id, module_id, name, library_entry_id, owner,
+        INSERT INTO sub_modules (id, project_id, module_id, name, library_entry_id,
                                  fni_target_date, fni_closed_at, fni_closed_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         module.id(), module.projectId(), moduleIdFor(module.projectId(), module.moduleName()),
-        module.name(), module.libraryEntryId(), module.owner(),
+        module.name(), module.libraryEntryId(),
         Sql.date(module.fniTargetDate()), Sql.timestamp(module.fniClosedAt()),
         module.fniClosedBy(), Sql.timestamp(module.createdAt()));
   }
@@ -129,13 +129,13 @@ public class JdbcSubModuleRepository implements SubModuleRepository {
     jdbc.update(
         """
         UPDATE sub_modules
-           SET module_id = ?, name = ?, owner = ?, fni_target_date = ?, fni_closed_at = ?,
+           SET module_id = ?, name = ?, fni_target_date = ?, fni_closed_at = ?,
                fni_closed_by = ?
          WHERE id = ?
         """,
         moduleIdFor(module.projectId(), module.moduleName()),
         module.name(),
-        module.owner(), Sql.date(module.fniTargetDate()), Sql.timestamp(module.fniClosedAt()),
+        Sql.date(module.fniTargetDate()), Sql.timestamp(module.fniClosedAt()),
         module.fniClosedBy(), module.id());
   }
 
