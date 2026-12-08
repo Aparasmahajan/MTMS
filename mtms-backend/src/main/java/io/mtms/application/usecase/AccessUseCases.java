@@ -71,7 +71,7 @@ public class AccessUseCases {
           user.displayName() + " has been removed from the organisation. Restore them first.");
     }
 
-    Tenancy.Role role = requireGrantableRole(actor, roleId);
+    Tenancy.Role role = requireProjectRole(actor, roleId);
 
     boolean already =
         access.memberships(actor.tenantId()).stream()
@@ -95,7 +95,7 @@ public class AccessUseCases {
   public void changeMemberRole(Actor actor, UUID membershipId, UUID roleId) {
     actor.require(PermissionKey.PROJECT_MEMBERS_MANAGE);
     Tenancy.Membership membership = requireEditableMembership(actor, membershipId);
-    Tenancy.Role role = requireGrantableRole(actor, roleId);
+    Tenancy.Role role = requireProjectRole(actor, roleId);
 
     access.updateMembershipRole(membershipId, roleId);
     support.recordProjectChange(
@@ -128,8 +128,8 @@ public class AccessUseCases {
 
     if (membership.projectId() == null) {
       throw ServiceException.forbidden(
-          "That is organisation-wide access, which applies to every project. Change it in the"
-              + " organisation's own member table rather than from one project.");
+          "That is access to all projects. Change it in the organisation's table on the Access"
+              + " screen rather than from one project.");
     }
     if (!membership.projectId().equals(actor.projectId())) {
       throw ServiceException.notFound("That membership is not in this project.");
@@ -157,6 +157,10 @@ public class AccessUseCases {
           target.displayName()
               + " is a platform super administrator. Only another super administrator can"
               + " change their access.");
+    }
+    // An Org admin runs every project, so decides who works on each, whatever they can do there.
+    if (overseesOrganisation(actor)) {
+      return;
     }
     if (!actor.permissions().containsAll(projectPermissionsOf(actor, target.id()))) {
       throw ServiceException.forbidden(
@@ -314,6 +318,7 @@ public class AccessUseCases {
     }
 
     Tenancy.Role role = requireGrantableRole(actor, roleId, held);
+    requireMayAppointOrgAdmin(actor, held, role);
 
     boolean already =
         access.memberships(actor.tenantId()).stream()
@@ -346,6 +351,9 @@ public class AccessUseCases {
     Tenancy.Membership membership = requireOrganisationWide(actor, membershipId);
     requireNotOutranked(actor, userOf(actor, membership.userId()), held, "change their access");
     Tenancy.Role role = requireGrantableRole(actor, roleId, held);
+    requireMayAppointOrgAdmin(actor, held, role);
+    access.role(actor.tenantId(), membership.roleId())
+        .ifPresent(current -> requireMayAppointOrgAdmin(actor, held, current));
 
     access.updateMembershipRole(membership.id(), roleId);
     support.recordProjectChange(
@@ -366,6 +374,8 @@ public class AccessUseCases {
 
     Tenancy.Membership membership = requireOrganisationWide(actor, membershipId);
     requireNotOutranked(actor, userOf(actor, membership.userId()), held, "remove their access");
+    access.role(actor.tenantId(), membership.roleId())
+        .ifPresent(current -> requireMayAppointOrgAdmin(actor, held, current));
 
     access.deleteMembership(membership.id());
     support.recordProjectChange(
@@ -664,19 +674,34 @@ public class AccessUseCases {
         orgWide || !target.equals(actor.projectId())
             ? requireOrganisationPermission(actor, PermissionKey.ADMIN_USERS_MANAGE)
             : projectPermissions(actor, PermissionKey.ADMIN_USERS_MANAGE);
-    Tenancy.Role role = requireGrantableRole(actor, roleId, held);
+    Tenancy.Role role;
+    if (orgWide) {
+      role = requireGrantableRole(actor, roleId, held);
+      requireMayAppointOrgAdmin(actor, held, role);
+    } else {
+      role = requireProjectRole(actor, roleId, held);
+    }
 
-    email = email == null ? "" : email.trim();
-    if (email.isEmpty() || !email.contains("@") || email.length() > 254) {
+    email = io.mtms.application.PersonNames.email(email);
+    if (email.isEmpty() || !email.contains("@") || email.length() > 200) {
       throw ServiceException.validation("Enter the email address of the person to invite.");
     }
-    displayName = displayName == null || displayName.isBlank() ? email : displayName.trim();
 
     boolean exists =
         access.findByEmail(email).stream()
             .anyMatch(user -> user.user().tenantId().equals(actor.tenantId()));
     if (exists) {
       throw ServiceException.conflict(email + " already has an account in this organisation.");
+    }
+
+    // One account per email. Somebody who already has one keeps their name and their password:
+    // the invitation seats them here, and accepting it asks for the password they already use.
+    Optional<Tenancy.Account> account = access.findAccount(email);
+    if (account.isPresent()) {
+      displayName = account.get().displayName();
+    } else {
+      displayName = io.mtms.application.PersonNames.clean(displayName);
+      io.mtms.application.PersonNames.requireFree(access, displayName, email);
     }
 
     String token = SecureTokens.random();
@@ -713,12 +738,16 @@ public class AccessUseCases {
         actor,
         Notifications.Kind.ACCOUNT,
         "Invitation for " + displayName,
-        delivery.sent()
-            ? delivery.detail() + " The link below is the only other copy — it works once and"
-                + " expires in seven days."
-            : delivery.detail()
-                + " Send them the link below yourself. It works once, expires in seven days,"
-                + " and cannot be shown again.",
+        (account.isPresent()
+                ? displayName + " already has an account, under this name; the link asks for the"
+                    + " password they already use. "
+                : "")
+            + (delivery.sent()
+                ? delivery.detail() + " The link below is the only other copy — it works once and"
+                    + " expires in seven days."
+                : delivery.detail()
+                    + " Send them the link below yourself. It works once, expires in seven days,"
+                    + " and cannot be shown again."),
         acceptUrl);
 
     support.emit(
@@ -818,17 +847,38 @@ public class AccessUseCases {
               + " rename them.");
     }
 
-    String next = displayName == null ? "" : displayName.trim();
-    if (next.isEmpty()) {
-      throw ServiceException.validation("A name cannot be blank.");
-    }
-    if (next.length() > 120) {
-      throw ServiceException.validation("A name is at most 120 characters.");
-    }
+    String next = io.mtms.application.PersonNames.clean(displayName);
     if (next.equals(user.displayName())) {
       return;
     }
 
+    // A name belongs to the account, so it changes in every organisation the person is in. An
+    // administrator here does not decide what they are called elsewhere: once they are in
+    // another organisation, only they (from their profile) or a platform super admin can.
+    List<Tenancy.Seat> seats = access.seatsOf(user.id());
+    if (seats.size() > 1 && !actor.isSuperAdmin()) {
+      throw ServiceException.forbidden(
+          user.displayName()
+              + " is also in another organisation, so their name is theirs to change: they can"
+              + " do it from their profile, or a platform super admin can.");
+    }
+    io.mtms.application.PersonNames.requireFree(access, next, user.email());
+
+    renameEverywhere(user, next);
+
+    support.recordProjectChange(
+        actor,
+        actor.projectId(),
+        "ACCESS",
+        "renamed " + user.email() + " to " + next);
+  }
+
+  /**
+   * The account's name, the copies kept on records in every organisation it is in, and a revision
+   * bump on every project in those organisations — a name is on every member list, and bumping
+   * one project leaves the rest showing the old name until something unrelated changes them.
+   */
+  void renameEverywhere(Tenancy.User user, String next) {
     access.updateUser(
         new Tenancy.User(
             user.id(),
@@ -839,16 +889,8 @@ public class AccessUseCases {
             user.status(),
             user.lastLoginAt(),
             user.createdAt()));
-
-    support.recordProjectChange(
-        actor,
-        actor.projectId(),
-        "ACCESS",
-        "renamed " + user.email() + " to " + next);
-    // Every project, not just the open one. A display name is on every project's member list,
-    // and bumping one leaves the rest showing the old name until something unrelated happens to
-    // change them — which can be days.
-    support.bumpEveryProjectIn(actor.tenantId());
+    access.rewriteRecordedName(user.id(), user.displayName(), next);
+    access.seatsOf(user.id()).forEach(seat -> support.bumpEveryProjectIn(seat.tenantId()));
   }
 
   /**
@@ -893,6 +935,17 @@ public class AccessUseCases {
     // somebody who holds nothing the issuer does not. Without this an organisation admin could
     // take over a platform super admin, and a sub-admin could take over the admin above them.
     requireNotOutranked(actor, user, held, "reset their password");
+
+    // The link sets the account's password, which opens every organisation the account is in.
+    // An administrator here must not be able to issue that for somebody who is also elsewhere:
+    // they would be handing themselves that person's access to an organisation they do not run.
+    if (access.seatsOf(user.id()).size() > 1 && !actor.isSuperAdmin()) {
+      throw ServiceException.forbidden(
+          user.displayName()
+              + " is also in another organisation, so a reset here would open that one too."
+              + " They can use \u201cForgot password\u201d on the sign-in page, or a platform"
+              + " super admin can reset it.");
+    }
 
     if (user.status() == Tenancy.UserStatus.INVITED) {
       throw ServiceException.validation(
@@ -1070,11 +1123,62 @@ public class AccessUseCases {
   }
 
   /** For project-level grants: measured against what the actor holds on the open project. */
-  private Tenancy.Role requireGrantableRole(Actor actor, UUID roleId) {
-    return requireGrantableRole(
+  /** For project-level grants: measured against what the actor holds on the open project. */
+  private Tenancy.Role requireProjectRole(Actor actor, UUID roleId) {
+    return requireProjectRole(
         actor,
         roleId,
         actor.isSuperAdmin() ? EnumSet.allOf(PermissionKey.class) : actor.permissions());
+  }
+
+  /**
+   * A role given on one project.
+   *
+   * <p>Normally nobody may give a role that holds more than they do. An Org admin is the
+   * exception: they run the company's projects, so they may give any role on a project,
+   * including a project's Admin role. That role's only extra key, editing role definitions,
+   * counts organisation-wide only, so on one project it grants nothing they lack.
+   */
+  private Tenancy.Role requireProjectRole(Actor actor, UUID roleId, Set<PermissionKey> held) {
+    Tenancy.Role role =
+        access
+            .role(actor.tenantId(), roleId)
+            .orElseThrow(() -> ServiceException.notFound("That role does not exist."));
+    boolean withinOwn =
+        Permissions.unGrantablePermissions(
+                held, role.permissions().stream().map(PermissionKey::wire).toList())
+            .isEmpty();
+    if (withinOwn) {
+      return role;
+    }
+    if (!overseesOrganisation(actor)) {
+      throw ServiceException.forbidden(
+          "That role grants more than you hold, so you cannot assign it.");
+    }
+    return role;
+  }
+
+  /** Holds {@code org.monitor} organisation-wide: an Org admin, or an Admin. */
+  private boolean overseesOrganisation(Actor actor) {
+    return permissionsOf(actor.tenantId(), actor.userId(), true)
+        .contains(PermissionKey.ORG_MONITOR);
+  }
+
+  /**
+   * Making somebody an Org admin, or changing or ending that, is for an Admin of the whole
+   * organisation or the platform. An Org admin holds what the role holds, so the usual "nothing
+   * you do not hold" rule would let one Org admin make others.
+   */
+  private void requireMayAppointOrgAdmin(
+      Actor actor, Set<PermissionKey> held, Tenancy.Role role) {
+    if (actor.isSuperAdmin() || !role.permissions().contains(PermissionKey.ORG_MONITOR)) {
+      return;
+    }
+    if (!held.contains(PermissionKey.ADMIN_ROLES_MANAGE)) {
+      throw ServiceException.forbidden(
+          "Only an Admin of the whole organisation can make somebody an Org admin, or change"
+              + " or remove one.");
+    }
   }
 
   /** A role must exist, belong to this organisation, and grant nothing {@code held} lacks. */

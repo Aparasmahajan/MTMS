@@ -96,6 +96,7 @@ public class SecurityConfiguration {
                         "/api/v1/auth/refresh",
                         "/api/v1/auth/logout",
                         "/api/v1/auth/accept-invite",
+                        "/api/v1/auth/invitation",
                         // Somebody who has forgotten their password cannot be asked to sign
                         // in first. It answers identically whatever the address is — see the
                         // note on the route — so being open costs nothing it does not already

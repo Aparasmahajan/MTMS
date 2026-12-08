@@ -242,7 +242,7 @@ public final class SnapshotProjection {
    * <p>Labels and readiness come from the sub-module views already built, so My work and the
    * matrix cannot disagree about how far along something is.
    */
-  private static List<Views.AssignmentView> myWork(
+  static List<Views.AssignmentView> myWork(
       ProjectData data, AccessData access, List<Views.SubModuleView> subModules, UUID readerId) {
 
     Map<UUID, Tenancy.Role> rolesById = new HashMap<>();
@@ -575,7 +575,9 @@ public final class SnapshotProjection {
         actor.permissions().stream().map(PermissionKey::wire).sorted().toList(),
         actor.isSuperAdmin(),
         canCreateProjects(actor, access),
-        organisationPermissions(actor, access));
+        organisationPermissions(actor, access),
+        List.of(),
+        0);
   }
 
   /**
@@ -1330,6 +1332,8 @@ public final class SnapshotProjection {
     access.roles().forEach(role -> roleById.put(role.id(), role));
     Map<UUID, Tenancy.User> userById = new HashMap<>();
     access.users().forEach(user -> userById.put(user.id(), user));
+    // An Org admin places people on projects whatever they can do there. Same rule as the server.
+    boolean oversees = organisationPermissions(actor, access).contains("org.monitor");
 
     return access.memberships().stream()
         .filter(
@@ -1347,7 +1351,7 @@ public final class SnapshotProjection {
                       && !self
                       && user != null
                       && (user.isSuperAdmin()
-                          || access.memberships().stream()
+                          || !oversees && access.memberships().stream()
                               .filter(m -> m.userId().equals(user.id()))
                               .filter(m -> m.projectId() == null || m.projectId().equals(projectId))
                               .map(m -> roleById.get(m.roleId()))
@@ -1371,7 +1375,7 @@ public final class SnapshotProjection {
                       // Names where, now that there is a where. It used to say "change it on
                       // the Access screen" on the Access screen, which is the shape of message
                       // that teaches people the app does not know what it is talking about.
-                      ? "Organisation-wide access — change it in the organisation table below"
+                      ? "Access to all projects — change it in the organisation's table below"
                       : self
                           ? "You cannot change your own access"
                           : outranked

@@ -5,10 +5,14 @@ import io.mtms.application.port.AccessRepository;
 import io.mtms.domain.PermissionKey;
 import io.mtms.domain.model.Tenancy;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
@@ -61,12 +65,93 @@ public class InMemoryAccessRepository implements AccessRepository {
   }
 
   // --- Users -----------------------------------------------------------------
+  //
+  // One account per email, as V11 has it in MySQL. Here the account is not a separate list: the
+  // seats that share an email ARE the account, and every account-level field (email, name,
+  // password, super-admin flag, last sign-in) is written to all of them at once, so any one seat
+  // reads the same as the account would.
+
+  /** Account (lower-cased email) → the organisation it was last in. */
+  private final Map<String, UUID> lastTenant = new ConcurrentHashMap<>();
+
+  private static String key(String email) {
+    return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+  }
+
+  private List<Tenancy.UserWithSecret> seatsWithEmail(String email) {
+    String wanted = key(email);
+    return db.users.stream().filter(u -> key(u.user().email()).equals(wanted)).toList();
+  }
 
   @Override
   public List<Tenancy.UserWithSecret> findByEmail(String email) {
-    return db.users.stream()
-        .filter(u -> u.user().email().equalsIgnoreCase(email))
+    UUID last = lastTenant.get(key(email));
+    return seatsWithEmail(email).stream()
+        .sorted(
+            Comparator.comparing(
+                    (Tenancy.UserWithSecret u) -> !u.user().tenantId().equals(last))
+                .thenComparing(u -> u.user().createdAt(), Comparator.nullsLast(Comparator.naturalOrder())))
         .toList();
+  }
+
+  @Override
+  public Optional<Tenancy.Account> findAccount(String email) {
+    return seatsWithEmail(email).stream()
+        .findFirst()
+        .map(
+            u ->
+                new Tenancy.Account(
+                    key(u.user().email()),
+                    u.user().displayName(),
+                    u.passwordHash() != null && !u.passwordHash().isEmpty(),
+                    u.user().isSuperAdmin()));
+  }
+
+  @Override
+  public Optional<String> emailOfAccountNamed(String displayName) {
+    String wanted = displayName == null ? "" : displayName.trim();
+    return db.users.stream()
+        .map(Tenancy.UserWithSecret::user)
+        .filter(u -> u.displayName().equalsIgnoreCase(wanted))
+        .map(u -> key(u.email()))
+        .findFirst();
+  }
+
+  @Override
+  public List<Tenancy.Seat> seatsOf(UUID userId) {
+    return findUserWithSecret(userId)
+        .map(me -> seatsWithEmail(me.user().email()))
+        .orElse(List.of())
+        .stream()
+        .map(Tenancy.UserWithSecret::user)
+        .flatMap(
+            u ->
+                findTenant(u.tenantId()).stream()
+                    .map(
+                        t ->
+                            new Tenancy.Seat(u.id(), t.id(), t.name(), t.status(), u.status())))
+        .sorted(Comparator.comparing(Tenancy.Seat::tenantName))
+        .toList();
+  }
+
+  /**
+   * The text copies of a name this store keeps on records: audit entries, ticks and sign-offs.
+   * The rest of the columns the MySQL side rewrites have no in-memory twin that carries a name.
+   */
+  @Override
+  public void rewriteRecordedName(UUID userId, String oldName, String newName) {
+    if (oldName == null || oldName.equals(newName)) {
+      return;
+    }
+    java.util.Set<UUID> tenants =
+        seatsOf(userId).stream().map(Tenancy.Seat::tenantId).collect(java.util.stream.Collectors.toSet());
+    java.util.Set<UUID> projects =
+        db.projects.stream()
+            .filter(project -> tenants.contains(project.tenantId()))
+            .map(project -> project.id())
+            .collect(java.util.stream.Collectors.toSet());
+    NameRewrites.apply(db, projects, oldName, newName);
+    NameRewrites.applyToRequests(db, tenants, oldName, newName);
   }
 
   @Override
@@ -90,32 +175,74 @@ public class InMemoryAccessRepository implements AccessRepository {
         .toList();
   }
 
+  /** Joins the account if the email has one: its name, password and flag win over the seat's. */
   @Override
   public void insertUser(Tenancy.UserWithSecret user) {
-    db.users.add(user);
+    Tenancy.User u = user.user();
+    Optional<Tenancy.UserWithSecret> account = seatsWithEmail(u.email()).stream().findFirst();
+    if (account.isEmpty()) {
+      db.users.add(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(
+                  u.id(), u.tenantId(), key(u.email()), u.displayName(), u.isSuperAdmin(),
+                  u.status(), u.lastLoginAt(), u.createdAt()),
+              user.passwordHash() == null ? "" : user.passwordHash(),
+              user.inviteTokenHash(),
+              user.inviteExpiresAt()));
+      return;
+    }
+    Tenancy.UserWithSecret held = account.get();
+    Tenancy.User a = held.user();
+    db.users.add(
+        new Tenancy.UserWithSecret(
+            new Tenancy.User(
+                u.id(), u.tenantId(), a.email(), a.displayName(), a.isSuperAdmin(),
+                u.status(), a.lastLoginAt(), u.createdAt()),
+            held.passwordHash(),
+            user.inviteTokenHash(),
+            user.inviteExpiresAt()));
   }
 
   @Override
   public void updateUser(Tenancy.User user) {
+    String before =
+        findUserWithSecret(user.id()).map(u -> u.user().email()).orElse(user.email());
     replaceUser(user.id(), existing -> new Tenancy.UserWithSecret(
-        user, existing.passwordHash(), existing.inviteTokenHash(), existing.inviteExpiresAt()));
+        withStatus(existing.user(), user.status()), existing.passwordHash(),
+        existing.inviteTokenHash(), existing.inviteExpiresAt()));
+    UUID last = lastTenant.remove(key(before));
+    if (last != null) {
+      lastTenant.put(key(user.email()), last);
+    }
+    replaceAccount(before, existing -> {
+      Tenancy.User u = existing.user();
+      return new Tenancy.UserWithSecret(
+          new Tenancy.User(
+              u.id(), u.tenantId(), key(user.email()), user.displayName(), u.isSuperAdmin(),
+              u.status(), u.lastLoginAt(), u.createdAt()),
+          existing.passwordHash(), existing.inviteTokenHash(), existing.inviteExpiresAt());
+    });
   }
 
   @Override
   public void updatePassword(UUID userId, String passwordHash) {
-    replaceUser(userId, existing -> new Tenancy.UserWithSecret(
-        existing.user(), passwordHash, existing.inviteTokenHash(), existing.inviteExpiresAt()));
+    findUserWithSecret(userId).ifPresent(me -> replaceAccount(me.user().email(), existing ->
+        new Tenancy.UserWithSecret(
+            existing.user(), passwordHash, existing.inviteTokenHash(), existing.inviteExpiresAt())));
   }
 
   @Override
   public void recordLogin(UUID userId, Instant at) {
-    replaceUser(userId, existing -> {
-      Tenancy.User u = existing.user();
-      return new Tenancy.UserWithSecret(
-          new Tenancy.User(
-              u.id(), u.tenantId(), u.email(), u.displayName(), u.isSuperAdmin(),
-              u.status(), at, u.createdAt()),
-          existing.passwordHash(), existing.inviteTokenHash(), existing.inviteExpiresAt());
+    findUserWithSecret(userId).ifPresent(me -> {
+      lastTenant.put(key(me.user().email()), me.user().tenantId());
+      replaceAccount(me.user().email(), existing -> {
+        Tenancy.User u = existing.user();
+        return new Tenancy.UserWithSecret(
+            new Tenancy.User(
+                u.id(), u.tenantId(), u.email(), u.displayName(), u.isSuperAdmin(),
+                u.status(), at, u.createdAt()),
+            existing.passwordHash(), existing.inviteTokenHash(), existing.inviteExpiresAt());
+      });
     });
   }
 
@@ -138,12 +265,29 @@ public class InMemoryAccessRepository implements AccessRepository {
         existing.user(), existing.passwordHash(), tokenHash, expiresAt));
   }
 
+  private static Tenancy.User withStatus(Tenancy.User u, Tenancy.UserStatus status) {
+    return new Tenancy.User(
+        u.id(), u.tenantId(), u.email(), u.displayName(), u.isSuperAdmin(), status,
+        u.lastLoginAt(), u.createdAt());
+  }
+
   private void replaceUser(
       UUID userId, java.util.function.UnaryOperator<Tenancy.UserWithSecret> change) {
     for (int i = 0; i < db.users.size(); i++) {
       if (db.users.get(i).user().id().equals(userId)) {
         db.users.set(i, change.apply(db.users.get(i)));
         return;
+      }
+    }
+  }
+
+  /** Applies an account-level change to every seat with this email. */
+  private void replaceAccount(
+      String email, java.util.function.UnaryOperator<Tenancy.UserWithSecret> change) {
+    String wanted = key(email);
+    for (int i = 0; i < db.users.size(); i++) {
+      if (key(db.users.get(i).user().email()).equals(wanted)) {
+        db.users.set(i, change.apply(db.users.get(i)));
       }
     }
   }

@@ -15,6 +15,8 @@ import {
   workOf,
 } from '@/lib/shared/schedule';
 import type { AssignmentStatus, OwnerGroupView, OwnerView, Snapshot } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
+import { PersonName } from '@/components/PersonName';
 
 /**
  * Who works on this thing, for which team, by when.
@@ -179,7 +181,7 @@ export function TeamPanel({
             <option value="">Choose somebody…</option>
             {people.map((person) => (
               <option key={person.id} value={person.id}>
-                {person.display_name}
+                {personLabel(person.display_name, person.email)}
               </option>
             ))}
           </select>
@@ -291,7 +293,7 @@ function PersonRow({
           minWidth: 120,
         }}
       >
-        {person.display_name}
+        <PersonName userId={person.user_id}>{person.display_name}</PersonName>
         {isMe ? ' (you)' : ''}
         {away ? <span style={{ color: 'var(--color-warning)' }}> · {away.toLowerCase()} today</span> : null}
       </span>

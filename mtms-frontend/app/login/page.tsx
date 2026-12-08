@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ApiError, send } from '@/lib/client/api';
+import { ApiError, get, send } from '@/lib/client/api';
 import { Blueprint } from '@/components/primitives';
 
 /**
@@ -38,6 +38,38 @@ function SignInCard() {
   const [forgot, setForgot] = useState(false);
   const [forgotSent, setForgotSent] = useState<string | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
+
+  /**
+   * After a denial the session is still good — it is this organisation that has nothing to open.
+   * Somebody in several organisations would otherwise be stuck here, because signing in again
+   * lands them back in the one they were last in. So offer the others.
+   */
+  const [elsewhere, setElsewhere] = useState<{ id: string; name: string }[]>([]);
+  const [switching, setSwitching] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!denied) return;
+    void get<{ current_id: string; organisations: { id: string; name: string }[] }>(
+      '/api/v1/auth/organisations',
+    )
+      .then(({ data }) =>
+        setElsewhere(data.organisations.filter((organisation) => organisation.id !== data.current_id)),
+      )
+      .catch(() => setElsewhere([]));
+  }, [denied]);
+
+  async function openOrganisation(tenantId: string) {
+    setSwitching(tenantId);
+    setError('');
+    try {
+      await send('/api/v1/auth/switch-organisation', 'POST', { tenant_id: tenantId });
+      router.push('/');
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
+      setSwitching(null);
+    }
+  }
 
   /**
    * Arriving here usually means the fifteen-minute access cookie ran out during a page load, not
@@ -205,6 +237,30 @@ function SignInCard() {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+
+        {denied && elsewhere.length > 0 ? (
+          <div
+            style={{
+              marginTop: 'var(--space-4)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 'var(--space-2)',
+            }}
+          >
+            <div className="kicker">Your other organisations</div>
+            {elsewhere.map((organisation) => (
+              <button
+                key={organisation.id}
+                type="button"
+                className="btn btn-secondary btn-block"
+                disabled={switching !== null}
+                onClick={() => void openOrganisation(organisation.id)}
+              >
+                {switching === organisation.id ? 'Opening…' : `Open ${organisation.name}`}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <div style={{ marginTop: 'var(--space-4)', fontSize: 12 }}>
           {!forgot ? (

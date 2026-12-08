@@ -346,7 +346,8 @@ export interface NotificationView {
     | 'assignment'
     | 'assignment.due'
     | 'assignment.overdue'
-    | 'ticket';
+    | 'ticket'
+    | 'request';
   title: string;
   body: string;
   link: string;
@@ -667,6 +668,17 @@ export interface Snapshot {
      * project. Optional so an older service that does not send it gates rather than crashes.
      */
     organisation_permissions?: PermissionKey[];
+    /**
+     * Every organisation this person's account can open, the current one included. One account
+     * per email across organisations, so somebody in two sees both here. Optional so an older
+     * service that does not send it shows no switcher rather than crashing.
+     */
+    organisations?: { id: string; name: string }[];
+    /**
+     * Requests from the organisation to this project not yet done or declined, for the Admin
+     * menu's badge. Zero unless this person manages people here. Optional for older services.
+     */
+    open_requests?: number;
   };
   org: { id: string; name: string };
   /**
@@ -900,4 +912,12 @@ export function missingLine(missing: readonly string[]): string {
   if (missing.length === 0) return '';
   const head = missing.slice(0, 4).join(', ');
   return `missing ${head}${missing.length > 4 ? ` +${missing.length - 4}` : ''}`;
+}
+
+/**
+ * How a person is offered in a picker: "Asha Rao · asha@acme.io". The name is what people know;
+ * the email tells two similar names apart, and is the one thing that is surely theirs.
+ */
+export function personLabel(name: string, email?: string | null): string {
+  return email ? `${name} · ${email}` : name;
 }

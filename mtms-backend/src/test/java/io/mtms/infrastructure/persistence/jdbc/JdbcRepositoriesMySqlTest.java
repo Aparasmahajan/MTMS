@@ -169,6 +169,102 @@ class JdbcRepositoriesMySqlTest {
       // The whole point of reading a LocalDateTime and attaching UTC: no offset drift.
       assertEquals(NOW, read.createdAt());
     }
+
+    @Test
+    @DisplayName("one email in two organisations is one account: one name, one password")
+    void oneAccountAcrossOrganisations() {
+      UUID other = UUID.randomUUID();
+      access.insertTenant(
+          new Tenancy.Tenant(other, "Singles", "singles-" + other.toString().substring(0, 8),
+              Tenancy.TenantStatus.ACTIVE, NOW));
+
+      UUID here = UUID.randomUUID();
+      UUID there = UUID.randomUUID();
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(here, TENANT, "Meera@Azalio.io", "Meera", false,
+                  Tenancy.UserStatus.ACTIVE, null, NOW),
+              "first-hash", null, null));
+      // Joins the account: the name and password offered here are ignored.
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(there, other, "meera@azalio.io", "Somebody Else", false,
+                  Tenancy.UserStatus.INVITED, null, NOW),
+              "", "token-hash", NOW.plusSeconds(3600)));
+
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "SELECT COUNT(*) FROM accounts WHERE email = 'meera@azalio.io'", Integer.class));
+      assertEquals("Meera", access.findUser(other, there).orElseThrow().displayName());
+      assertEquals("first-hash", access.findUserWithSecret(there).orElseThrow().passwordHash());
+      assertEquals(2, access.seatsOf(here).size());
+
+      // Lands where they were last.
+      access.recordLogin(there, NOW);
+      assertEquals(other, access.findByEmail(" MEERA@azalio.io").get(0).user().tenantId());
+      access.recordLogin(here, NOW);
+      assertEquals(TENANT, access.findByEmail("meera@azalio.io").get(0).user().tenantId());
+
+      // A rename and a password are the account's, so every seat's; status stays per seat.
+      Tenancy.User seat = access.findUser(TENANT, here).orElseThrow();
+      access.updateUser(
+          new Tenancy.User(seat.id(), seat.tenantId(), seat.email(), "Meera Iyer", false,
+              Tenancy.UserStatus.DEACTIVATED, null, seat.createdAt()));
+      access.updatePassword(here, "second-hash");
+
+      Tenancy.UserWithSecret elsewhere = access.findUserWithSecret(there).orElseThrow();
+      assertEquals("Meera Iyer", elsewhere.user().displayName());
+      assertEquals("second-hash", elsewhere.passwordHash());
+      assertEquals(Tenancy.UserStatus.INVITED, elsewhere.user().status());
+      assertEquals(
+          "Meera Iyer",
+          jdbc.queryForObject(
+              "SELECT display_name FROM users WHERE id = ?", String.class, there.toString()));
+      assertEquals(
+          java.util.Optional.of("meera@azalio.io"), access.emailOfAccountNamed("MEERA IYER"));
+    }
+
+    @Test
+    @DisplayName("renaming rewrites the name on records in that person's organisations only")
+    void rewriteRecordedName() {
+      UUID project = newProject();
+      UUID person = UUID.randomUUID();
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(person, TENANT, "kabir@azalio.io", "Kabir", false,
+                  Tenancy.UserStatus.ACTIVE, null, NOW),
+              "hash", null, null));
+
+      UUID strangers = UUID.randomUUID();
+      access.insertTenant(
+          new Tenancy.Tenant(strangers, "Elsewhere", "elsewhere-" + strangers.toString().substring(0, 8),
+              Tenancy.TenantStatus.ACTIVE, NOW));
+      UUID theirProject = UUID.randomUUID();
+      projects.insert(
+          new Projects.Project(theirProject, strangers, "ELSE" + theirProject.toString().substring(0, 4),
+              "Else", "", true, false, NOW));
+
+      for (UUID p : new UUID[] {project, theirProject}) {
+        jdbc.update(
+            "INSERT INTO audit_entries (id, project_id, scope, label, what, who, at)"
+                + " VALUES (?, ?, 'project', 'ACCESS', 'x', 'Kabir', ?)",
+            UUID.randomUUID().toString(), p.toString(), java.sql.Timestamp.from(NOW));
+      }
+
+      access.rewriteRecordedName(person, "Kabir", "Kabir Singh");
+
+      assertEquals(
+          "Kabir Singh",
+          jdbc.queryForObject(
+              "SELECT who FROM audit_entries WHERE project_id = ?", String.class, project.toString()));
+      // Another organisation's Kabir, who is not this person, is left alone.
+      assertEquals(
+          "Kabir",
+          jdbc.queryForObject(
+              "SELECT who FROM audit_entries WHERE project_id = ?", String.class,
+              theirProject.toString()));
+    }
   }
 
   @Nested

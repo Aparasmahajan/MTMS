@@ -7,6 +7,7 @@ import { send } from '@/lib/client/api';
 import { useBusy } from '@/lib/client/useBusy';
 import { assignable, TICKET_TYPES } from '@/lib/shared/tickets';
 import type { Snapshot, TicketType } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
 import { TypeFields } from './TicketDetail';
 
 type ScopeType = 'module' | 'sub_module' | 'sub_activity';
@@ -183,7 +184,7 @@ export function NewTicketForm({
                 <option value="">Unassigned</option>
                 {people.map((person) => (
                   <option key={person.id} value={person.id}>
-                    {person.name}
+                    {personLabel(person.name, person.email)}
                   </option>
                 ))}
               </select>

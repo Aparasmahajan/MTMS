@@ -643,9 +643,9 @@ function ConfigureScreen() {
           >
             A new project arrives empty — no columns, no modules, no process. It belongs to{' '}
             {org.name} rather than to any project, so creating one needs{' '}
-            <span className="mono">project.create</span> across the whole organisation: an
-            organisation administrator or a super admin. Holding it on one project is not enough,
-            because that says nothing about the organisation.
+            <span className="mono">project.create</span> across the whole organisation: an Org
+            admin, an Admin of all projects or the super admin. Holding it on one project is not
+            enough, because that says nothing about the organisation.
           </div>
 
           {canCreateProjects ? (
@@ -753,7 +753,7 @@ function ConfigureScreen() {
                     textWrap: 'pretty',
                   }}
                 >
-                  Creating organisations and onboarding their first admin happens one level above this
+                  Creating organisations and naming their first Admin happens one level above this
                   screen, in the super admin console.
                 </div>
               </div>

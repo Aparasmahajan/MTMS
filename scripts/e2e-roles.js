@@ -25,9 +25,12 @@ const ALL = [
   'prod.confirm', 'fni.date', 'fni.signoff',
   'ticket.manage',
   'admin.users.manage', 'admin.roles.manage', 'admin.audit.view',
+  'org.monitor', 'org.request',
 ];
 const ROLES = {
-  subadmin: ALL.filter((k) => k !== 'project.create' && k !== 'admin.roles.manage'),
+  subadmin: ALL.filter(
+    (k) => !['project.create', 'admin.roles.manage', 'org.monitor', 'org.request'].includes(k),
+  ),
   release: [
     'project.view', 'module.create', 'module.edit', 'module.clone', 'deliverable.update',
     'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff', 'ticket.manage', 'admin.audit.view',
@@ -168,7 +171,7 @@ async function main() {
     }
     const email = `e2e-${key}-${RUN}@example.test`;
     const invited = await admin.ok('invite', '/api/v1/invitations', 'POST', {
-      email, display_name: `E2E ${key}`, role_id: role.id, org_wide: false, project_id: projectId,
+      email, display_name: `E2E ${key} ${RUN}`, role_id: role.id, org_wide: false, project_id: projectId,
     });
     const token = new URL(invited.meta.accept_url).searchParams.get('token');
     const person = new Session(key);
@@ -775,6 +778,134 @@ async function main() {
     });
     const row = assignment(subModuleNamed(await admin.snap(), SM).sub_activities.find((a) => a.id === deletion.id), people.dev.roleId, people.dev.userId);
     check('deliverables · a sub-activity carries its own dates', row?.due_date === '2027-05-20' && row?.planned_start === '2027-05-01', JSON.stringify(row));
+  }
+
+  // --- The Org admin: set once, works in every project, runs its people ------------------------
+  {
+    const roles = (await admin.snap()).roles;
+    const orgadminRole = roles.find((r) => r.key === 'orgadmin');
+    check('orgadmin · the seeded Org admin role exists', Boolean(orgadminRole), roles.map((r) => r.key).join(', '));
+    if (orgadminRole) {
+      const email = `e2e-owner-${RUN}@example.test`;
+      const invited = await admin.ok('invite Org admin', '/api/v1/invitations', 'POST', {
+        email, display_name: `E2E owner ${RUN}`, role_id: orgadminRole.id, org_wide: true,
+      });
+      const owner = new Session('orgadmin');
+      const ownerToken = new URL(invited.meta.accept_url).searchParams.get('token');
+      const preview = await owner.raw('/api/v1/auth/invitation', 'POST', { token: ownerToken });
+      check('invitation · the link says it is a new account, under the invited name', preview.json?.data?.kind === 'new' && preview.json?.data?.display_name === `E2E owner ${RUN}`, JSON.stringify(preview.json));
+      await owner.ok('accept', '/api/v1/auth/accept-invite', 'POST', {
+        token: ownerToken, password: MEMBER_PASSWORD, display_name: `E2E Owner ${RUN} Named`,
+      });
+      check('invitation · the name given on acceptance is kept', (await owner.snap()).me.display_name === `E2E Owner ${RUN} Named`, '');
+      await owner.ok('open project', '/api/v1/projects/select', 'POST', { project_id: projectId });
+      const mine = await owner.snap();
+      check('orgadmin · sees the project', mine.project.id === projectId, mine.project.id);
+      check('orgadmin · holds oversight', mine.me.permissions.includes('org.monitor') && mine.me.permissions.includes('org.request'), mine.me.permissions.join(', '));
+      check('orgadmin · holds every permission except editing roles', mine.me.permissions.length === ALL.length - 1 && !mine.me.permissions.includes('admin.roles.manage'), mine.me.permissions.join(', '));
+
+      const SM = `SM-owner-${RUN}`;
+      await admin.ok('create sub-module', '/api/v1/sub-modules', 'POST', { module_name: MODULE, name: SM });
+      const smId = subModuleNamed(await admin.snap(), SM).id;
+      await trial(owner, 'orgadmin', 'tick a deliverable', true,
+        (p) => p.raw('/api/v1/cells', 'PATCH', { sub_module_id: smId, sub_activity_id: null, column_key: COL }),
+        async () => cell(subModuleNamed(await admin.snap(), SM), COL) !== '');
+
+      const newcomer = `e2e-staffed-${RUN}@example.test`;
+      const staffed = await owner.raw('/api/v1/invitations', 'POST', {
+        email: newcomer, display_name: `E2E staffed ${RUN}`, role_id: people.release.roleId, org_wide: false, project_id: projectId,
+      });
+      check('orgadmin · invites somebody onto the project with a role', staffed.status === 200, `${staffed.status}: ${staffed.json?.error?.message}`);
+
+      const devMembership = (await admin.snap()).members.find((m) => m.user_id === people.dev.userId);
+      const moved = await owner.raw(`/api/v1/projects/members/${devMembership.membership_id}`, 'PATCH', { role_id: people.qa.roleId });
+      check('orgadmin · changes a person\u2019s project role', moved.status === 200, `${moved.status}: ${moved.json?.error?.message}`);
+      const back = await admin.raw(`/api/v1/projects/members/${devMembership.membership_id}`, 'PATCH', { role_id: people.dev.roleId });
+      check('orgadmin · (admin puts the role back)', back.status === 200, `${back.status}: ${back.json?.error?.message}`);
+
+      const appoint = await owner.raw('/api/v1/organisation/members', 'POST', { user_id: people.viewer.userId, role_id: orgadminRole.id });
+      check('orgadmin · cannot make another Org admin', appoint.status === 403, `got ${appoint.status}`);
+
+      // The Organisation screens: the same figures as the project's own screens.
+      const seen = await owner.raw('/api/v1/organisation/oversight');
+      check('organisation · the Org admin reads it', seen.status === 200, `got ${seen.status}`);
+      const row = seen.json?.data?.projects?.find((p) => p.id === projectId);
+      const theirs = await admin.snap();
+      check('organisation · sub-module count matches the project', row?.sub_modules === theirs.sub_modules.length, `${row?.sub_modules} vs ${theirs.sub_modules.length}`);
+      const devRow = seen.json?.data?.people?.find((p) => p.user_id === people.dev.userId);
+      check('organisation · a person lists their project and role', devRow?.projects?.some((p) => p.project_id === projectId), JSON.stringify(devRow?.projects));
+      const refused = await people.dev.session.raw('/api/v1/organisation/oversight');
+      check('organisation · refused to a developer', refused.status === 403, `got ${refused.status}`);
+
+      // Requests: the Org admin asks, the project's admin answers. Nothing changes by itself.
+      const manager = people.subadmin.session;
+      const badgeBefore = (await manager.snap()).me.open_requests ?? 0;
+      const raised = await owner.raw('/api/v1/requests', 'POST', {
+        project_id: projectId, kind: 'release', subject_user_id: people.dev.userId,
+        note: `Release dev ${RUN}`, due_date: '2027-01-15',
+      });
+      check('requests · the Org admin sends one', raised.status === 200, `${raised.status}: ${raised.json?.error?.message}`);
+      const requestId = raised.json?.data?.id;
+      const noPerson = await owner.raw('/api/v1/requests', 'POST', { project_id: projectId, kind: 'assign', note: 'x' });
+      check('requests · release and assign need a person', noPerson.status === 422, `got ${noPerson.status}`);
+      const byDev = await people.dev.session.raw('/api/v1/requests', 'POST', { project_id: projectId, kind: 'note', note: 'x' });
+      check('requests · a developer cannot send one', byDev.status === 403, `got ${byDev.status}`);
+      const bySub = await manager.raw('/api/v1/requests', 'POST', { project_id: projectId, kind: 'note', note: 'x' });
+      check('requests · a project admin cannot send one', bySub.status === 403, `got ${bySub.status}`);
+      const devList = await people.dev.session.raw('/api/v1/requests');
+      check('requests · a developer cannot read the project\u2019s', devList.status === 403, `got ${devList.status}`);
+
+      const managerSnap = await manager.snap();
+      check('requests · the project admin is notified', managerSnap.notifications.some((n) => n.kind === 'request' && n.body.includes(`Release dev ${RUN}`)), JSON.stringify(managerSnap.notifications.slice(0, 2)));
+      check('requests · the Admin menu counts it', (managerSnap.me.open_requests ?? 0) === badgeBefore + 1, `${badgeBefore} → ${managerSnap.me.open_requests}`);
+      const listed = (await manager.ok('project requests', '/api/v1/requests')).data.find((r) => r.id === requestId);
+      check('requests · on the project\u2019s Requests page, with its moves', listed?.status === 'open' && JSON.stringify(listed?.next) === '["accepted","declined"]' && listed?.subject_email?.startsWith('e2e-dev-'), JSON.stringify(listed));
+      check('requests · the developer is not notified', !(await people.dev.session.snap()).notifications.some((n) => n.kind === 'request' && n.body.includes(`Release dev ${RUN}`)), '');
+
+      const skip = await manager.raw(`/api/v1/requests/${requestId}/status`, 'PATCH', { status: 'done' });
+      check('requests · cannot skip accepting', skip.status === 422, `got ${skip.status}`);
+      await manager.ok('accept', `/api/v1/requests/${requestId}/status`, 'PATCH', { status: 'accepted' });
+      check('requests · the Org admin is told it was accepted', (await owner.snap()).notifications.some((n) => n.kind === 'request' && n.title.includes('accepted')), '');
+      await manager.ok('reply', `/api/v1/requests/${requestId}/comments`, 'POST', { body: 'On it.' });
+      const fromOrg = (await owner.ok('organisation requests', '/api/v1/requests?scope=organisation')).data.find((r) => r.id === requestId);
+      check('requests · the Org admin sees it accepted, stamped, with the reply', fromOrg?.status === 'accepted' && Boolean(fromOrg?.status_by) && fromOrg?.comments?.[0]?.body === 'On it.', JSON.stringify(fromOrg));
+      check('requests · the Org admin is told of the reply', (await owner.snap()).notifications.some((n) => n.kind === 'request' && n.title.includes('replied')), '');
+      await manager.ok('done', `/api/v1/requests/${requestId}/status`, 'PATCH', { status: 'done' });
+      check('requests · done leaves the count', ((await manager.snap()).me.open_requests ?? 0) === badgeBefore, '');
+      const stillDev = (await admin.snap()).members.find((m) => m.user_id === people.dev.userId);
+      check('requests · nothing changed by itself: the developer is still on the project', Boolean(stillDev), '');
+      const devOrgList = await people.dev.session.raw('/api/v1/requests?scope=organisation');
+      check('requests · the organisation\u2019s list is refused to a developer', devOrgList.status === 403, `got ${devOrgList.status}`);
+    }
+  }
+
+  // --- The super admin opens another organisation: sees it, changes no work --------------------
+  {
+    const orgName = `E2E Visited ${RUN}`;
+    const created = await admin.ok('create organisation', '/api/v1/platform/organisations', 'POST', {
+      name: orgName, admin_email: `e2e-visited-admin-${RUN}@example.test`, admin_name: `E2E visited admin ${RUN}`,
+    });
+    const tenantId = created.meta.tenant_id;
+    await admin.ok('create project', `/api/v1/platform/organisations/${tenantId}/projects`, 'POST', { key: `V${RUN.slice(-4).toUpperCase()}`, name: 'Visited' });
+    const visitor = new Session('super');
+    await visitor.ok('sign in', '/api/v1/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
+    const home = (await visitor.snap()).org.id;
+    await visitor.ok('open organisation', `/api/v1/platform/organisations/${tenantId}/open`, 'POST');
+    await visitor.ok('switch', '/api/v1/auth/switch-organisation', 'POST', { tenant_id: tenantId });
+    const inside = await visitor.snap();
+    check('super · inside the visited organisation', inside.org.id === tenantId, inside.org.name);
+    check('super · sees with oversight, holds no work permission', inside.me.permissions.includes('org.monitor') && !inside.me.permissions.includes('module.create'), inside.me.permissions.join(', '));
+    const make = await visitor.raw('/api/v1/sub-modules', 'POST', { module_name: 'X', name: `SM-visit-${RUN}` });
+    check('super · cannot change the work there', make.status === 403 || make.status === 422, `got ${make.status}`);
+    const overseen = await visitor.raw('/api/v1/organisation/oversight');
+    check('super · reads the visited organisation at a glance', overseen.status === 200 && overseen.json?.data?.org_id === tenantId, `got ${overseen.status}`);
+    const log = (await admin.ok('platform view', '/api/v1/platform/organisations')).data.audit;
+    check('super · the visit is in the platform log', log.some((e) => e.action === 'organisation.opened' && e.tenant_id === tenantId), JSON.stringify(log.slice(0, 2)));
+    const listed = (await admin.ok('platform view', '/api/v1/platform/organisations')).data.organisations.find((o) => o.id === tenantId);
+    check('super · Org admins listed separately in the console', Array.isArray(listed?.org_admins), JSON.stringify(Object.keys(listed ?? {})));
+    check('super · the console counts open requests', typeof listed?.open_requests === 'number', JSON.stringify(Object.keys(listed ?? {})));
+    // Signing in lands where you were last, so go home: the next run starts there.
+    await visitor.ok('switch back', '/api/v1/auth/switch-organisation', 'POST', { tenant_id: home });
   }
 
   const failed = results.filter((r) => !r.ok);
