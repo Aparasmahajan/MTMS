@@ -338,7 +338,7 @@ Done on 7 Dec 2026, earlier than the "one release later" first planned, at the u
   since Phase 3). The sweep still needs production-like data (a QA role, its own login).
 - Tests: backend 313, frontend 74, e2e-roles 665/665, e2e-shape 0 missing.
 
-## Phase 5 — Oversight: super admin, org admin, people — PLANNED
+## Phase 5 — Oversight: super admin, org admin, people — DONE
 
 Asked for on 7 Dec 2026. Not started.
 
