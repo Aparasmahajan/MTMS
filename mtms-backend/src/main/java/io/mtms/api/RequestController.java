@@ -3,6 +3,7 @@ package io.mtms.api;
 import io.mtms.application.Actor;
 import io.mtms.application.ServiceException;
 import io.mtms.application.usecase.RequestUseCases;
+import io.mtms.domain.model.Requests;
 import io.mtms.domain.view.RequestView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -46,9 +47,14 @@ public class RequestController {
             : requests.forProject(actor));
   }
 
+  /**
+   * {@code projectId} is the project asked. A share request also names the project wanting the
+   * time ({@code shareProjectId}), how much and when.
+   */
   public record RaiseRequest(
       @NotBlank String projectId, @NotBlank String kind, String subjectUserId,
-      @NotBlank String note, String dueDate) {}
+      @NotBlank String note, String dueDate, String shareProjectId, Integer sharePercent,
+      String shareFrom, String shareTo, String today) {}
 
   @PostMapping
   public ApiResponse.Success<Map<String, Object>> raise(
@@ -62,7 +68,15 @@ public class RequestController {
                 ? null
                 : RequestIds.uuid(body.subjectUserId(), "subject_user_id"),
             body.note(),
-            date(body.dueDate()));
+            date(body.dueDate()),
+            body.shareProjectId() == null || body.shareProjectId().isBlank()
+                ? null
+                : new Requests.Share(
+                    RequestIds.uuid(body.shareProjectId(), "share_project_id"),
+                    body.sharePercent() == null ? 0 : body.sharePercent(),
+                    date(body.shareFrom()),
+                    date(body.shareTo())),
+            today(body.today()));
     return ApiResponse.ok(Map.of("id", id.toString()));
   }
 
@@ -84,6 +98,17 @@ public class RequestController {
     return ApiResponse.ok(Map.of("id", id.toString()));
   }
 
+  /** The reader's today when it is within a day of the server's, else the server's. */
+  private static LocalDate today(String raw) {
+    LocalDate server = LocalDate.now();
+    try {
+      LocalDate sent = raw == null || raw.isBlank() ? server : LocalDate.parse(raw.trim());
+      return Math.abs(sent.toEpochDay() - server.toEpochDay()) <= 1 ? sent : server;
+    } catch (DateTimeParseException e) {
+      return server;
+    }
+  }
+
   private static LocalDate date(String raw) {
     if (raw == null || raw.isBlank()) {
       return null;
@@ -91,7 +116,7 @@ public class RequestController {
     try {
       return LocalDate.parse(raw.trim());
     } catch (DateTimeParseException e) {
-      throw ServiceException.validation("due_date must be a date like 2026-12-31.");
+      throw ServiceException.validation("Dates must look like 2026-12-31.");
     }
   }
 }

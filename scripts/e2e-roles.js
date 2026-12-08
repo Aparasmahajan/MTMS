@@ -26,6 +26,7 @@ const ALL = [
   'ticket.manage',
   'admin.users.manage', 'admin.roles.manage', 'admin.audit.view',
   'org.monitor', 'org.request',
+  'allocation.view', 'allocation.manage',
 ];
 const ROLES = {
   subadmin: ALL.filter(
@@ -876,6 +877,48 @@ async function main() {
       check('requests · nothing changed by itself: the developer is still on the project', Boolean(stillDev), '');
       const devOrgList = await people.dev.session.raw('/api/v1/requests?scope=organisation');
       check('requests · the organisation\u2019s list is refused to a developer', devOrgList.status === 403, `got ${devOrgList.status}`);
+
+      // Allocation: admins only; a project admin takes free time, and asks for the rest.
+      const today = new Date().toISOString().slice(0, 10);
+      const otherKey = `AL${RUN.slice(-5).toUpperCase()}`;
+      await admin.ok('create second project', '/api/v1/projects', 'POST', { key: otherKey, name: 'Allocation', description: '' });
+      const otherId = (await admin.snap()).projects.find((p) => p.key === otherKey)?.id;
+      check('allocation · a second project to share with', Boolean(otherId), otherKey);
+      const devView = await people.dev.session.raw(`/api/v1/allocations?today=${today}`);
+      check('allocation · refused to a developer', devView.status === 403, `got ${devView.status}`);
+      const qaView = await people.qa.session.raw(`/api/v1/allocations?today=${today}`);
+      check('allocation · refused to QA', qaView.status === 403, `got ${qaView.status}`);
+      const devSet = await people.dev.session.raw('/api/v1/allocations', 'POST', { user_id: people.dev.userId, project_id: projectId, percent: 50, from_date: today, today });
+      check('allocation · a developer cannot set one', devSet.status === 403, `got ${devSet.status}`);
+      const subView = await manager.raw(`/api/v1/allocations?today=${today}`);
+      check('allocation · the project admin sees it, and may set only their project', subView.status === 200 && subView.json.data.manageable.length === 1 && subView.json.data.manageable[0] === projectId, JSON.stringify(subView.json?.data?.manageable));
+      await admin.ok('allocate elsewhere', '/api/v1/allocations', 'POST', { user_id: people.dev.userId, project_id: otherId, percent: 60, from_date: today, note: 'other work', today });
+      const take = await manager.raw('/api/v1/allocations', 'POST', { user_id: people.dev.userId, project_id: projectId, percent: 40, from_date: today, today });
+      check('allocation · the project admin takes the free 40%', take.status === 200, `${take.status}: ${take.json?.error?.message}`);
+      const tooMuch = await manager.raw('/api/v1/allocations', 'POST', { user_id: people.dev.userId, project_id: projectId, percent: 50, from_date: today, today });
+      check('allocation · past 100% is refused, and says who to ask', (tooMuch.status === 422 || tooMuch.status === 400) && tooMuch.json?.error?.message?.includes(otherKey), `${tooMuch.status}: ${tooMuch.json?.error?.message}`);
+      const notTheirs = await manager.raw('/api/v1/allocations', 'POST', { user_id: people.dev.userId, project_id: otherId, percent: 10, from_date: today, today });
+      check('allocation · the project admin cannot set another project\u2019s', notTheirs.status === 403, `got ${notTheirs.status}`);
+      const seenBySub = (await manager.ok('allocations', `/api/v1/allocations?today=${today}`)).data.people.find((p) => p.user_id === people.dev.userId);
+      check('allocation · shows 100% held, nothing free', seenBySub?.allocated_today === 100 && seenBySub?.free_today === 0, JSON.stringify(seenBySub));
+      check('allocation · another project\u2019s note is hidden from a project admin', seenBySub?.rows.find((r) => r.project_id === otherId)?.note == null, JSON.stringify(seenBySub?.rows));
+      const ask = await manager.raw('/api/v1/requests', 'POST', {
+        project_id: otherId, kind: 'share', subject_user_id: people.dev.userId, note: `Share ${RUN}`,
+        share_project_id: projectId, share_percent: 20, share_from: today, today,
+      });
+      check('allocation · the project admin asks the other project for a share', ask.status === 200, `${ask.status}: ${ask.json?.error?.message}`);
+      const shareId = ask.json?.data?.id;
+      const selfAccept = await manager.raw(`/api/v1/requests/${shareId}/status`, 'PATCH', { status: 'accepted' });
+      check('allocation · the asker cannot accept their own share request', selfAccept.status === 403, `got ${selfAccept.status}`);
+      const sent = (await manager.ok('project requests', '/api/v1/requests')).data.find((r) => r.id === shareId);
+      check('allocation · the share request is listed for the project that sent it', sent?.share_percent === 20 && sent?.share_project_id === projectId, JSON.stringify(sent));
+      await admin.ok('accept share', `/api/v1/requests/${shareId}/status`, 'PATCH', { status: 'accepted' });
+      const after = (await owner.ok('allocations', `/api/v1/allocations?today=${today}`)).data.people.find((p) => p.user_id === people.dev.userId);
+      const heldBy = (id) => after?.rows.filter((r) => r.project_id === id && r.from_date <= today).reduce((sum, r) => sum + r.percent, 0);
+      check('allocation · accepting moved 20% between the projects', heldBy(projectId) === 60 && heldBy(otherId) === 40, JSON.stringify(after?.rows));
+      check('allocation · the Org admin sees every note', after?.rows.some((r) => (r.note ?? '').startsWith('Gave 20%')), JSON.stringify(after?.rows));
+      const closed = (await admin.ok('organisation requests', '/api/v1/requests?scope=organisation')).data.find((r) => r.id === shareId);
+      check('allocation · the share request is done once accepted', closed?.status === 'done', closed?.status);
     }
   }
 

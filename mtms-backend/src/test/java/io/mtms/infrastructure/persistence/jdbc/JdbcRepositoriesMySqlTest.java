@@ -1540,4 +1540,80 @@ class JdbcRepositoriesMySqlTest {
       assertNull(read.assigneeId());
     }
   }
+
+  @Nested
+  @DisplayName("allocation and share requests")
+  class AllocationStorage {
+
+    private UUID seat() {
+      UUID id = UUID.randomUUID();
+      access.insertUser(
+          new Tenancy.UserWithSecret(
+              new Tenancy.User(
+                  id, TENANT, "alloc-" + id.toString().substring(0, 8) + "@azalio.io", "Alloc "
+                      + id.toString().substring(0, 4), false, Tenancy.UserStatus.ACTIVE, null, NOW),
+              "", null, null));
+      return id;
+    }
+
+    @Test
+    @DisplayName("replace swaps one person's rows on one project and leaves the others")
+    void replaceRows() {
+      JdbcAllocationRepository rows = new JdbcAllocationRepository(jdbc);
+      UUID person = seat();
+      UUID alpha = newProject();
+      UUID beta = newProject();
+      LocalDate day = LocalDate.of(2027, 1, 4);
+      rows.replace(TENANT, person, beta, List.of(
+          new io.mtms.domain.model.Allocations.Allocation(
+              UUID.randomUUID(), TENANT, person, beta, 30, day, null, "", "Olga", NOW)));
+      rows.replace(TENANT, person, alpha, List.of(
+          new io.mtms.domain.model.Allocations.Allocation(
+              UUID.randomUUID(), TENANT, person, alpha, 50, day, day.plusDays(9), "until the drop",
+              "Olga", NOW),
+          new io.mtms.domain.model.Allocations.Allocation(
+              UUID.randomUUID(), TENANT, person, alpha, 20, day.plusDays(10), null, "", "Olga", NOW)));
+      rows.replace(TENANT, person, alpha, List.of(
+          new io.mtms.domain.model.Allocations.Allocation(
+              UUID.randomUUID(), TENANT, person, alpha, 40, day, null, "", "Pam", NOW)));
+
+      List<io.mtms.domain.model.Allocations.Allocation> mine = rows.byUser(TENANT, person);
+      assertEquals(2, mine.size());
+      assertEquals(40, mine.stream().filter(r -> r.projectId().equals(alpha)).findFirst().orElseThrow().percent());
+      assertNull(mine.get(0).toDate());
+      assertEquals(NOW, mine.get(0).setAt());
+      assertThrows(
+          Exception.class,
+          () -> rows.replace(TENANT, person, beta, List.of(
+              new io.mtms.domain.model.Allocations.Allocation(
+                  UUID.randomUUID(), TENANT, person, beta, 0, day, null, "", "Olga", NOW))));
+    }
+
+    @Test
+    @DisplayName("a share request keeps who wants the time, how much and when")
+    void shareColumns() {
+      JdbcRequestRepository store = new JdbcRequestRepository(jdbc);
+      UUID person = seat();
+      UUID giving = newProject();
+      UUID wanting = newProject();
+      UUID id = UUID.randomUUID();
+      store.insert(
+          new io.mtms.domain.model.Requests.Request(
+              id, TENANT, giving, io.mtms.domain.model.Requests.Kind.SHARE, person, "January",
+              null,
+              new io.mtms.domain.model.Requests.Share(
+                  wanting, 30, LocalDate.of(2027, 1, 4), LocalDate.of(2027, 1, 29)),
+              io.mtms.domain.model.Requests.Status.OPEN, null, "Pam", NOW, null, null));
+
+      io.mtms.domain.model.Requests.Request read = store.find(TENANT, id).orElseThrow();
+      assertEquals(wanting, read.share().forProjectId());
+      assertEquals(30, read.share().percent());
+      assertEquals(LocalDate.of(2027, 1, 29), read.share().toDate());
+      // Listed under both projects: asked of one, sent by the other.
+      assertEquals(1, store.byProject(TENANT, giving).size());
+      assertEquals(1, store.byProject(TENANT, wanting).size());
+      assertEquals(0, store.openOn(TENANT, wanting));
+      assertEquals(1, store.openOn(TENANT, giving));
+    }
+  }
 }

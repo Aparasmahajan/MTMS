@@ -174,6 +174,9 @@ public class JdbcAccessRepository implements AccessRepository {
              SET c.author = ? WHERE r.tenant_id = ? AND c.author = ?
           """,
           newName, tenant, oldName);
+      jdbc.update(
+          "UPDATE allocations SET set_by = ? WHERE tenant_id = ? AND set_by = ?",
+          newName, tenant, oldName);
       for (String[] column :
           new String[][] {
             {"sub_modules", "fni_closed_by"},

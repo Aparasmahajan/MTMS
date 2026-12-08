@@ -4,7 +4,7 @@
  * the project admin does the work and marks it done. Mirrors `RequestView` on the service.
  */
 
-export type RequestKind = 'release' | 'assign' | 'note';
+export type RequestKind = 'release' | 'assign' | 'note' | 'share';
 export type RequestStatus = 'open' | 'accepted' | 'declined' | 'done';
 
 export interface RequestComment {
@@ -23,6 +23,12 @@ export interface RequestView {
   subject_email: string | null;
   note: string;
   due_date: string | null;
+  /** A share request: the project wanting the time, how much and when. Null otherwise. */
+  share_project_id: string | null;
+  share_project_key: string | null;
+  share_percent: number | null;
+  share_from: string | null;
+  share_to: string | null;
   status: RequestStatus | string;
   raised_by: string;
   raised_at: string;
@@ -40,13 +46,23 @@ export const REQUEST_KINDS: { key: RequestKind; label: string; hint: string }[] 
   { key: 'note', label: 'Note', hint: 'Anything else' },
 ];
 
-/** Release and assign are about one person; a note need not be. */
+/** Release, assign and share are about one person; a note need not be. */
 export function namesPerson(kind: string): boolean {
-  return kind === 'release' || kind === 'assign';
+  return kind === 'release' || kind === 'assign' || kind === 'share';
 }
 
 export function kindLabel(kind: string): string {
+  if (kind === 'share') return 'Share';
   return REQUEST_KINDS.find((entry) => entry.key === kind)?.label ?? kind;
+}
+
+/** "ALPHA asks for 30% from 2026-12-14 to 2027-01-31" — what a share request wants. */
+export function shareLine(request: RequestView): string | null {
+  if (request.kind !== 'share' || request.share_percent == null) return null;
+  const when = request.share_to
+    ? `from ${request.share_from} to ${request.share_to}`
+    : `from ${request.share_from}`;
+  return `${request.share_project_key ?? 'Another project'} asks ${request.project_key} for ${request.share_percent}% ${when}`;
 }
 
 /** The button that moves a request to `status`. */

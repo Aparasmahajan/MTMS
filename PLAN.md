@@ -713,7 +713,7 @@ Shared lessons:
 - Drag to plan.
 - Durations count working days.
 
-### 6a. Leave belongs to the person — V15
+### 6a. Leave belongs to the person — V16
 
 - `leave_entries` gains `tenant_id`, and `project_id` becomes NULLable:
   - personal leave is org-wide (`project_id` NULL);
@@ -752,7 +752,7 @@ Shared lessons:
   (default: a third of the team).
 - **Later, not in this step:** an iCal feed per person, for Outlook/Google.
 
-### 6c. Planning in working days or calendar days — V15
+### 6c. Planning in working days or calendar days — V16
 
 - `owners` gains two columns:
   - `duration_days` (INT NULL);
@@ -833,7 +833,7 @@ stay.
   behaviour. Status still has an icon or text besides its colour, so it reads in greyscale and
   for colour-blind people.
 
-### 6f. Allocation: how much of a person each project has — V16
+### 6f. Allocation: how much of a person each project has — DONE (V15)
 
 **Asked (8 Dec):** someone on two or three projects is, say, 20% on one and 30% on another; the
 rest of their time is free. The admins should see that, so another project can use the free
@@ -846,7 +846,44 @@ Workload (the tab built in `cab1143`) counts assignments; allocation is the shar
 are shown side by side, and a difference between them is itself useful. For example, 50%
 allocated with nothing assigned, or 10% allocated with six open assignments.
 
-**Data — V16 `allocations`:**
+**As built (8 Dec):**
+
+- **V15** creates `allocations`, adds `share_project_id`, `share_percent`, `share_from` and
+  `share_to` to `resource_requests`, and gives `allocation.view` and `allocation.manage` to the
+  Admin, Sub-admin and Org admin roles. `deploy/bootstrap.sql` seeds them too. The super admin
+  sees allocation everywhere (`SUPER_ADMIN_OVERSIGHT`) but, as with all work, sets nothing
+  without a role. This differs from the plan below, which had the super admin setting shares.
+- **Rules** (`AllocationUseCases`, arithmetic in `AllocationMath`):
+  - a change covers only its own days, splitting the rows around it, so "70% until the 20th"
+    leaves the share after the 20th as it was;
+  - a change starts today or later;
+  - a raise past 100% is refused with who holds the rest. An Org admin may over-allocate by
+    ticking it;
+  - lowering is always allowed.
+- **A `share` request** is asked of the project holding the time and lists under both projects.
+  Only `allocation.manage` on the giving project answers it. **Accept and give** moves the share
+  at once (refused if the giver no longer holds that much) and closes the request as done.
+  Accepting does **not** add the person to the asking project: Access still does that.
+- **Screens:**
+  - **Admin → Allocation** (`/allocation`), for a project's admins: the project's people with
+    their shares here and elsewhere, and **Who is free** with **Allocate to …** and **Ask for
+    more…**.
+  - **Organisation → Allocation**: everybody; an Org admin sets any project's share.
+  - **People** gets an "Allocated today" column and a free-time filter; **Workload** an
+    allocation line under each name; **Person** an Allocation section.
+  - **Requests** show what a share asks for.
+- **Not built:** notifying Org admins when a project lowers a share, and the 12-week
+  allocated-vs-free strip on the Person tab.
+- **Verified:**
+  - backend 361 tests on MySQL, including `AllocationMathTest`, `AllocationsTest` and the JDBC
+    round trips;
+  - frontend 88 tests and the build;
+  - `e2e-roles.js` 720/720, including 16 allocation checks; `e2e-access.js` 69/69; `e2e-shape.js`
+    0 missing;
+  - the 2 Dec production dump upgrades through V15, with Admin, Sub-admin and Org admin gaining
+    both keys.
+
+**Data — `allocations`** (as planned):
 
 | Column | |
 |---|---|
@@ -935,13 +972,12 @@ allocated with nothing assigned, or 10% allocated with six open assignments.
 1. **Deploy V5–V14** and show the PM the Schedule and leave as they are now. Their answer may
    change 6b–6d.
 2. **6e mock-ups**, in parallel with 6a. The look decides how 6b and 6d are drawn.
-3. **6a** (leave per person, V15) — everything else reads leave through it.
-4. **6c** (durations, same V15) — the shared working-day function first, with tests.
+3. **6a** (leave per person, V16) — everything else reads leave through it.
+4. **6c** (durations, same V16) — the shared working-day function first, with tests.
 5. **6b** (team calendar).
 6. **6d** (the Plan).
 7. **6e rollout** across the remaining screens.
-8. **6f** (allocation, V16): stands on its own and needs only Requests (5d) and the Workload tab.
-   It can move ahead of 6b–6d if it is wanted sooner. It is the smallest of the data changes.
+8. **6f** (allocation): built first, on 8 Dec, and took V15. 6a and 6c move to V16.
 
 Each step ships on its own. 6a and 6c share one migration if they are built together.
 
@@ -956,10 +992,9 @@ Each step ships on its own. 6a and 6c share one migration if they are built toge
 - **Navigation:** left sidebar (planned) or keep the top tabs and only restyle them.
 - **Leave approval:** leave is recorded, not requested, today. Does the PM want request →
   approve? Not planned unless asked.
-- **Allocation (6f):**
-  - Should the person see their own allocation? Planned: no, as asked.
-  - Should a project admin's save be refused above 100% (planned), or only warned?
-  - Should Sub-admins set shares, or only Admins? Planned: both, for their own project.
+- **Allocation (6f), built with the planned answers:** the person does not see their own
+  allocation; a project admin's save above 100% is refused; Sub-admins set shares for their own
+  project. Any of these can be changed if the PM disagrees.
 
 ## How each phase is built
 

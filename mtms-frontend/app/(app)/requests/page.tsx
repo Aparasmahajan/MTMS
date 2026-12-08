@@ -22,6 +22,7 @@ export default function RequestsPage() {
   const allowed =
     can('assignment.manage') ||
     can('project.members.manage') ||
+    can('allocation.manage') ||
     snapshot.me.is_super_admin ||
     (snapshot.me.organisation_permissions ?? []).includes('org.monitor');
 
@@ -64,7 +65,7 @@ export default function RequestsPage() {
       <PageTitle
         kicker={snapshot.project.key}
         title="Requests"
-        lede="What the organisation has asked of this project. A request changes nothing by itself: make the change as usual, then mark it done."
+        lede="What the organisation has asked of this project, and shares of people's time asked of it or by it. Most requests change nothing by themselves: make the change as usual, then mark it done. Accepting a share moves the time at once."
       />
       <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
         <Chip label={`Open (${open.length})`} active={!showAll} onClick={() => setShowAll(false)} />

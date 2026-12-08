@@ -133,7 +133,9 @@ VALUES (
     'admin.roles.manage',
     'admin.audit.view',
     'org.monitor',
-    'org.request'
+    'org.request',
+    'allocation.view',
+    'allocation.manage'
   )
 );
 
@@ -151,7 +153,7 @@ VALUES (
              'module.create', 'module.edit', 'module.clone', 'deliverable.update',
              'assignment.manage', 'prod.confirm', 'fni.date', 'fni.signoff',
              'ticket.manage', 'admin.users.manage', 'admin.audit.view', 'org.monitor',
-             'org.request')
+             'org.request', 'allocation.view', 'allocation.manage')
 );
 
 -- The account, then its seat in the organisation, invited rather than active.

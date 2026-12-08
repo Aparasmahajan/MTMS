@@ -17,7 +17,7 @@ public interface RequestRepository {
   /** Newest first. */
   List<Requests.Request> byTenant(UUID tenantId);
 
-  /** Newest first. */
+  /** Newest first: those sent to the project, and the share requests it sent. */
   List<Requests.Request> byProject(UUID tenantId, UUID projectId);
 
   /** Open or accepted, on one project. */

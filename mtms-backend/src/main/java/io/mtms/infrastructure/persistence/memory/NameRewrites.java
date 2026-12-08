@@ -49,7 +49,7 @@ final class NameRewrites {
                 module.createdAt()));
   }
 
-  /** Requests and their replies, in the given organisations. */
+  /** Requests and their replies, and who set an allocation, in the given organisations. */
   static void applyToRequests(
       InMemoryDatabase db, Set<UUID> tenants, String oldName, String newName) {
     replace(
@@ -59,7 +59,7 @@ final class NameRewrites {
         r ->
             new io.mtms.domain.model.Requests.Request(
                 r.id(), r.tenantId(), r.projectId(), r.kind(), r.subjectUserId(), r.note(),
-                r.dueDate(), r.status(), r.raisedById(),
+                r.dueDate(), r.share(), r.status(), r.raisedById(),
                 oldName.equals(r.raisedBy()) ? newName : r.raisedBy(), r.raisedAt(),
                 oldName.equals(r.statusBy()) ? newName : r.statusBy(), r.statusAt()));
     Set<UUID> ids =
@@ -73,6 +73,13 @@ final class NameRewrites {
         c ->
             new io.mtms.domain.model.Requests.Comment(
                 c.id(), c.requestId(), c.authorId(), newName, c.body(), c.createdAt()));
+    replace(
+        db.allocations,
+        row -> tenants.contains(row.tenantId()) && oldName.equals(row.setBy()),
+        row ->
+            new io.mtms.domain.model.Allocations.Allocation(
+                row.id(), row.tenantId(), row.userId(), row.projectId(), row.percent(),
+                row.fromDate(), row.toDate(), row.note(), newName, row.setAt()));
   }
 
   private static <T> void replace(List<T> rows, Predicate<T> match, Function<T, T> change) {

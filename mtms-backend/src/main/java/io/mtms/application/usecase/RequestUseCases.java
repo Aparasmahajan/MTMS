@@ -35,6 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
  *       Admin), or the super admin.
  *   <li><strong>Answer</strong> (accept, decline, done): whoever manages people on that project,
  *       {@code assignment.manage} or {@code project.members.manage} there.
+ *   <li><strong>Share</strong> requests are the exception on both counts. A project's own admin
+ *       ({@code allocation.manage} on the project wanting the time) may raise one, and only those
+ *       holding {@code allocation.manage} on the project giving it answer. Accepting one moves the
+ *       share at once ({@link AllocationUseCases#transfer}) and closes the request as done.
  *   <li><strong>Reply</strong>: the raiser, the project's managers, and anyone overseeing the
  *       organisation.
  *   <li><strong>See</strong>: overseers see every request; a project's managers see that
@@ -52,17 +56,23 @@ public class RequestUseCases {
   private final RequestRepository requests;
   private final AccessRepository access;
   private final ProjectRepository projects;
+  /** Who answers a share request: those who set that project's allocation. */
+  private static final Set<PermissionKey> SHARES = EnumSet.of(PermissionKey.ALLOCATION_MANAGE);
+
   private final NotificationUseCases notifications;
+  private final AllocationUseCases allocations;
 
   public RequestUseCases(
       RequestRepository requests,
       AccessRepository access,
       ProjectRepository projects,
-      NotificationUseCases notifications) {
+      NotificationUseCases notifications,
+      AllocationUseCases allocations) {
     this.requests = requests;
     this.access = access;
     this.projects = projects;
     this.notifications = notifications;
+    this.allocations = allocations;
   }
 
   // ---------------------------------------------------------------------------
@@ -78,7 +88,7 @@ public class RequestUseCases {
     return views(actor, requests.byTenant(actor.tenantId()));
   }
 
-  /** The open project's requests, for its admins. */
+  /** The open project's requests, and the share requests it sent, for its admins. */
   @Transactional(readOnly = true)
   public List<RequestView> forProject(Actor actor) {
     if (!managesOpenProject(actor) && !oversees(actor)) {
@@ -104,18 +114,47 @@ public class RequestUseCases {
       UUID subjectUserId,
       String rawNote,
       LocalDate dueDate) {
+    return raise(actor, projectId, rawKind, subjectUserId, rawNote, dueDate, null, LocalDate.now());
+  }
 
-    if (!actor.isSuperAdmin()
-        && !orgWide(actor.tenantId(), actor.userId()).contains(PermissionKey.ORG_REQUEST)) {
+  /**
+   * @param share what a share request asks for; required for a share, ignored otherwise.
+   * @param today the reader's date, for checking the share starts today or later.
+   */
+  @Transactional
+  public UUID raise(
+      Actor actor,
+      UUID projectId,
+      String rawKind,
+      UUID subjectUserId,
+      String rawNote,
+      LocalDate dueDate,
+      Requests.Share share,
+      LocalDate today) {
+
+    Requests.Kind kind =
+        Requests.Kind.fromWire(rawKind)
+            .orElseThrow(
+                () -> ServiceException.validation("A request is a release, an assign, a share or a note."));
+    boolean orgRequest =
+        actor.isSuperAdmin()
+            || orgWide(actor.tenantId(), actor.userId()).contains(PermissionKey.ORG_REQUEST);
+    if (kind == Requests.Kind.SHARE) {
+      if (share == null || share.forProjectId() == null) {
+        throw ServiceException.validation("Say which project wants the time.");
+      }
+      if (!orgRequest
+          && !holdsOn(actor, share.forProjectId()).contains(PermissionKey.ALLOCATION_MANAGE)) {
+        throw ServiceException.forbidden(
+            "Only an admin of the project wanting the time, or an Org admin, can ask for a share.");
+      }
+    } else if (!orgRequest) {
       throw ServiceException.forbidden(PermissionKey.ORG_REQUEST.organisationDeniedReason());
     }
     Projects.Project project =
         projects
             .findById(actor.tenantId(), projectId)
             .orElseThrow(() -> ServiceException.notFound("That project does not exist."));
-    Requests.Kind kind =
-        Requests.Kind.fromWire(rawKind)
-            .orElseThrow(() -> ServiceException.validation("A request is a release, an assign or a note."));
     String note = text(rawNote, "Say what you are asking for.");
 
     UUID subject = null;
@@ -133,16 +172,37 @@ public class RequestUseCases {
       subject = person.id();
     }
 
+    Requests.Share asked = null;
+    if (kind == Requests.Kind.SHARE) {
+      Projects.Project wanting =
+          projects
+              .findById(actor.tenantId(), share.forProjectId())
+              .orElseThrow(() -> ServiceException.notFound("That project does not exist."));
+      if (wanting.id().equals(project.id())) {
+        throw ServiceException.validation("Ask the project that holds the time, not the one wanting it.");
+      }
+      AllocationUseCases.checkPercent(share.percent(), false);
+      AllocationUseCases.checkDates(share.fromDate(), share.toDate(), today);
+      int held =
+          allocations.held(actor.tenantId(), subject, project.id(), share.fromDate(), share.toDate());
+      if (held < share.percent()) {
+        throw ServiceException.validation(
+            project.key() + " holds only " + held + "% of that person "
+                + AllocationUseCases.when(share.fromDate(), share.toDate()) + ".");
+      }
+      asked = new Requests.Share(wanting.id(), share.percent(), share.fromDate(), share.toDate());
+    }
+
     Instant now = Instant.now();
     Requests.Request request =
         new Requests.Request(
-            UUID.randomUUID(), actor.tenantId(), project.id(), kind, subject, note, dueDate,
+            UUID.randomUUID(), actor.tenantId(), project.id(), kind, subject, note, dueDate, asked,
             Requests.Status.OPEN, actor.userId(), actor.who(), now, null, null);
     requests.insert(request);
 
     notifications.notify(
         on(actor, project.id()),
-        managersOf(actor.tenantId(), project.id()),
+        managersOf(actor.tenantId(), project.id(), answerers(kind)),
         Notifications.Kind.REQUEST,
         actor.who() + " sent " + project.key() + " a request",
         summary(request),
@@ -153,9 +213,11 @@ public class RequestUseCases {
   @Transactional
   public void move(Actor actor, UUID requestId, String rawStatus) {
     Requests.Request request = find(actor, requestId);
-    if (!holdsOn(actor, request.projectId()).stream().anyMatch(MANAGES::contains)) {
+    if (!answers(actor, request)) {
       throw ServiceException.forbidden(
-          "Only somebody who manages people on that project can answer its requests.");
+          request.kind() == Requests.Kind.SHARE
+              ? "Only somebody who sets allocation on that project can answer a share request."
+              : "Only somebody who manages people on that project can answer its requests.");
     }
     Requests.Status next =
         Requests.Status.fromWire(rawStatus)
@@ -164,6 +226,17 @@ public class RequestUseCases {
       throw ServiceException.validation(
           "A request that is " + request.status().wire() + " cannot become " + next.wire() + ".");
     }
+    // Accepting a share is doing it: the time moves now, and the request is done.
+    if (request.kind() == Requests.Kind.SHARE && next == Requests.Status.ACCEPTED) {
+      Requests.Share share = request.share();
+      if (share == null || request.subjectUserId() == null) {
+        throw ServiceException.validation("This request no longer says whose time or for which project.");
+      }
+      allocations.transfer(
+          actor, request.subjectUserId(), request.projectId(), share.forProjectId(),
+          share.percent(), share.fromDate(), share.toDate());
+      next = Requests.Status.DONE;
+    }
     requests.updateStatus(request.id(), next, actor.who(), Instant.now());
 
     String key = projectKey(actor.tenantId(), request.projectId());
@@ -171,9 +244,12 @@ public class RequestUseCases {
         on(actor, request.projectId()),
         request.raisedById() == null ? List.of() : List.of(request.raisedById()),
         Notifications.Kind.REQUEST,
-        actor.who() + " marked your request to " + key + " " + next.wire(),
+        request.kind() == Requests.Kind.SHARE
+            ? actor.who() + (next == Requests.Status.DONE ? " gave the share: " : " declined: ")
+                + summary(request)
+            : actor.who() + " marked your request to " + key + " " + next.wire(),
         summary(request),
-        "/organisation?tab=requests");
+        request.kind() == Requests.Kind.SHARE ? "/requests" : "/organisation?tab=requests");
   }
 
   @Transactional
@@ -187,7 +263,8 @@ public class RequestUseCases {
         new Requests.Comment(
             UUID.randomUUID(), request.id(), actor.userId(), actor.who(), body, Instant.now()));
 
-    Set<UUID> to = new LinkedHashSet<>(managersOf(actor.tenantId(), request.projectId()));
+    Set<UUID> to =
+        new LinkedHashSet<>(managersOf(actor.tenantId(), request.projectId(), answerers(request.kind())));
     if (request.raisedById() != null) {
       to.add(request.raisedById());
     }
@@ -211,6 +288,8 @@ public class RequestUseCases {
     // Somebody who cannot see a request is told it does not exist, not that it is not theirs.
     if (!oversees(actor)
         && !holdsOn(actor, request.projectId()).stream().anyMatch(MANAGES::contains)
+        && !answers(actor, request)
+        && !asking(actor, request)
         && !actor.userId().equals(request.raisedById())) {
       throw ServiceException.notFound("That request does not exist.");
     }
@@ -220,7 +299,24 @@ public class RequestUseCases {
   private boolean mayReply(Actor actor, Requests.Request request) {
     return actor.userId().equals(request.raisedById())
         || oversees(actor)
-        || holdsOn(actor, request.projectId()).stream().anyMatch(MANAGES::contains);
+        || holdsOn(actor, request.projectId()).stream().anyMatch(MANAGES::contains)
+        || answers(actor, request)
+        || asking(actor, request);
+  }
+
+  /** Whether the reader may accept or decline it: by its kind, the right people on its project. */
+  private boolean answers(Actor actor, Requests.Request request) {
+    return holdsOn(actor, request.projectId()).stream().anyMatch(answerers(request.kind())::contains);
+  }
+
+  /** Whether the reader sets allocation on the project a share request is for. */
+  private boolean asking(Actor actor, Requests.Request request) {
+    return request.share() != null
+        && holdsOn(actor, request.share().forProjectId()).contains(PermissionKey.ALLOCATION_MANAGE);
+  }
+
+  private static Set<PermissionKey> answerers(Requests.Kind kind) {
+    return kind == Requests.Kind.SHARE ? SHARES : MANAGES;
   }
 
   private List<RequestView> views(Actor actor, List<Requests.Request> list) {
@@ -232,15 +328,12 @@ public class RequestUseCases {
         requests.comments(list.stream().map(Requests.Request::id).toList()).stream()
             .collect(Collectors.groupingBy(Requests.Comment::requestId));
     boolean oversees = oversees(actor);
-    Map<UUID, Boolean> manages = new HashMap<>();
 
     return list.stream()
         .map(
             request -> {
-              boolean answers =
-                  manages.computeIfAbsent(
-                      request.projectId(),
-                      project -> holdsOn(actor, project).stream().anyMatch(MANAGES::contains));
+              boolean answers = answers(actor, request);
+              Requests.Share share = request.share();
               Tenancy.User subject =
                   request.subjectUserId() == null ? null : users.get(request.subjectUserId());
               return new RequestView(
@@ -253,6 +346,11 @@ public class RequestUseCases {
                   subject == null ? null : subject.email(),
                   request.note(),
                   request.dueDate() == null ? null : request.dueDate().toString(),
+                  share == null ? null : share.forProjectId().toString(),
+                  share == null ? null : keys.getOrDefault(share.forProjectId(), "—"),
+                  share == null ? null : share.percent(),
+                  share == null ? null : share.fromDate().toString(),
+                  share == null || share.toDate() == null ? null : share.toDate().toString(),
                   request.status().wire(),
                   request.raisedBy(),
                   request.raisedAt().toString(),
@@ -270,7 +368,7 @@ public class RequestUseCases {
                           .map(Requests.Status::wire)
                           .toList()
                       : List.of(),
-                  answers || oversees || actor.userId().equals(request.raisedById()));
+                  answers || oversees || asking(actor, request) || actor.userId().equals(request.raisedById()));
             })
         .toList();
   }
@@ -283,7 +381,8 @@ public class RequestUseCases {
 
   private boolean managesOpenProject(Actor actor) {
     return actor.can(PermissionKey.ASSIGNMENT_MANAGE)
-        || actor.can(PermissionKey.PROJECT_MEMBERS_MANAGE);
+        || actor.can(PermissionKey.PROJECT_MEMBERS_MANAGE)
+        || actor.can(PermissionKey.ALLOCATION_MANAGE);
   }
 
   /** What somebody holds on one project: their organisation-wide roles plus their roles there. */
@@ -313,7 +412,7 @@ public class RequestUseCases {
    * project has nobody like that does it go to those who manage people everywhere (Org admins,
    * Admins), so they are not told about every request in the organisation.
    */
-  private Set<UUID> managersOf(UUID tenantId, UUID projectId) {
+  private Set<UUID> managersOf(UUID tenantId, UUID projectId, Set<PermissionKey> answering) {
     Map<UUID, Tenancy.Role> roles = new HashMap<>();
     access.roles(tenantId).forEach(role -> roles.put(role.id(), role));
     List<Tenancy.Membership> managing =
@@ -322,7 +421,7 @@ public class RequestUseCases {
             .filter(
                 m ->
                     roles.containsKey(m.roleId())
-                        && roles.get(m.roleId()).permissions().stream().anyMatch(MANAGES::contains))
+                        && roles.get(m.roleId()).permissions().stream().anyMatch(answering::contains))
             .toList();
     Set<UUID> onProject =
         managing.stream()
@@ -366,6 +465,13 @@ public class RequestUseCases {
           case RELEASE -> "Release " + who + ". ";
           case ASSIGN -> "Give " + who + " work. ";
           case NOTE -> "";
+          case SHARE ->
+              request.share() == null
+                  ? "Share " + who + ". "
+                  : "Give " + projectKey(request.tenantId(), request.share().forProjectId()) + " "
+                      + request.share().percent() + "% of " + who + " "
+                      + AllocationUseCases.when(request.share().fromDate(), request.share().toDate())
+                      + ". ";
         };
     String text = head + request.note();
     return text.length() > 300 ? text.substring(0, 300) + "…" : text;

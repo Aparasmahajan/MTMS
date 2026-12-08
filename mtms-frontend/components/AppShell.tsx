@@ -67,6 +67,7 @@ const ADMIN_LINKS = [
   { label: 'Configure', href: '/configure', note: 'columns, stages, workflow, wording' },
   { label: 'Access', href: '/access', note: 'people, teams and permissions' },
   { label: 'Requests', href: '/requests', note: 'what the organisation has asked of this project' },
+  { label: 'Allocation', href: '/allocation', note: "each person's share of their time, and who is free" },
   { label: 'Audit', href: '/audit', note: 'every change, who and when' },
 ];
 
@@ -85,9 +86,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   useDismiss(adminRoot, adminOpen, closeAdmin);
   const adminActive = ADMIN_LINKS.some((link) => pathname.startsWith(link.href));
   // Requests are for whoever manages people here; the service counts them only for those.
-  const managesPeople = can('assignment.manage') || can('project.members.manage');
+  const managesPeople =
+    can('assignment.manage') || can('project.members.manage') || can('allocation.manage');
+  const seesAllocation = can('allocation.view') || snapshot.me.is_super_admin;
   const openRequests = snapshot.me.open_requests ?? 0;
-  const adminLinks = ADMIN_LINKS.filter((link) => link.href !== '/requests' || managesPeople);
+  const adminLinks = ADMIN_LINKS.filter(
+    (link) =>
+      (link.href !== '/requests' || managesPeople) && (link.href !== '/allocation' || seesAllocation),
+  );
 
   const tabs = tabsFor(snapshot);
   const isActive = (match: string) =>

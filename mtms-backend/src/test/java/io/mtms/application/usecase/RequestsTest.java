@@ -71,7 +71,15 @@ class RequestsTest {
     actors = new ActorFactory(access, projects);
     requests =
         new RequestUseCases(
-            store, access, projects, new NotificationUseCases(inbox, access, new LoggingNotifier()));
+            store, access, projects, new NotificationUseCases(inbox, access, new LoggingNotifier()),
+            new AllocationUseCases(
+                new io.mtms.infrastructure.persistence.memory.InMemoryAllocationRepository(db),
+                access,
+                projects,
+                new MutationSupport(
+                    new io.mtms.infrastructure.persistence.memory.InMemorySupportRepositories.AuditEntries(db),
+                    new io.mtms.infrastructure.persistence.memory.InMemorySupportRepositories.Outbox(db),
+                    projects)));
 
     access.insertTenant(
         new Tenancy.Tenant(acme, "Acme", "acme", Tenancy.TenantStatus.ACTIVE, Instant.now()));

@@ -61,6 +61,8 @@ public class InMemoryDatabase {
   public final List<Work.Log> workLogs = new CopyOnWriteArrayList<>();
   public final List<Work.Leave> leave = new CopyOnWriteArrayList<>();
 
+  public final List<io.mtms.domain.model.Allocations.Allocation> allocations =
+      new CopyOnWriteArrayList<>();
   public final List<io.mtms.domain.model.Requests.Request> requests = new CopyOnWriteArrayList<>();
   public final List<io.mtms.domain.model.Requests.Comment> requestComments =
       new CopyOnWriteArrayList<>();
@@ -115,7 +117,8 @@ public class InMemoryDatabase {
             owners, notifications, workLogs, leave, processStages, processProgress, ticketStages, ticketEvents, threads, threadComments, mentions,
             stepDefinitions, stepLists, stepEntries, stepProgress, stepEvents, stepComments,
             audit, platformAudit, events,
-            driftDeliverables, driftObservations, driftReports, driftPromotions)
+            driftDeliverables, driftObservations, driftReports, driftPromotions,
+            requests, requestComments, allocations)
         .forEach(List::clear);
     configs.clear();
     workSettings.clear();

@@ -27,6 +27,7 @@ public class JdbcRequestRepository implements RequestRepository {
               Sql.uuid(rs, "subject_user_id"),
               rs.getString("note"),
               Sql.date(rs, "due_date"),
+              share(rs),
               Requests.Status.fromWire(rs.getString("status")).orElse(Requests.Status.OPEN),
               Sql.uuid(rs, "raised_by_id"),
               rs.getString("raised_by"),
@@ -44,6 +45,14 @@ public class JdbcRequestRepository implements RequestRepository {
               rs.getString("body"),
               Sql.instant(rs, "created_at"));
 
+  private static Requests.Share share(java.sql.ResultSet rs) throws java.sql.SQLException {
+    UUID forProject = Sql.uuid(rs, "share_project_id");
+    return forProject == null
+        ? null
+        : new Requests.Share(
+            forProject, rs.getInt("share_percent"), Sql.date(rs, "share_from"), Sql.date(rs, "share_to"));
+  }
+
   private final Db jdbc;
 
   public JdbcRequestRepository(JdbcTemplate jdbc) {
@@ -55,13 +64,18 @@ public class JdbcRequestRepository implements RequestRepository {
     jdbc.update(
         """
         INSERT INTO resource_requests (id, tenant_id, project_id, kind, subject_user_id, note,
-                                       due_date, status, raised_by_id, raised_by, raised_at,
+                                       due_date, share_project_id, share_percent, share_from,
+                                       share_to, status, raised_by_id, raised_by, raised_at,
                                        status_by, status_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         r.id(), r.tenantId(), r.projectId(), r.kind().wire(), r.subjectUserId(), r.note(),
-        Sql.date(r.dueDate()), r.status().wire(), r.raisedById(), r.raisedBy(), r.raisedAt(),
-        r.statusBy(), r.statusAt());
+        Sql.date(r.dueDate()),
+        r.share() == null ? null : r.share().forProjectId(),
+        r.share() == null ? null : r.share().percent(),
+        r.share() == null ? null : Sql.date(r.share().fromDate()),
+        r.share() == null ? null : Sql.date(r.share().toDate()),
+        r.status().wire(), r.raisedById(), r.raisedBy(), r.raisedAt(), r.statusBy(), r.statusAt());
   }
 
   @Override
@@ -83,9 +97,9 @@ public class JdbcRequestRepository implements RequestRepository {
   @Override
   public List<Requests.Request> byProject(UUID tenantId, UUID projectId) {
     return jdbc.query(
-        "SELECT * FROM resource_requests WHERE tenant_id = ? AND project_id = ?"
-            + " ORDER BY raised_at DESC",
-        REQUEST, tenantId, projectId);
+        "SELECT * FROM resource_requests WHERE tenant_id = ?"
+            + " AND (project_id = ? OR share_project_id = ?) ORDER BY raised_at DESC",
+        REQUEST, tenantId, projectId, projectId);
   }
 
   @Override

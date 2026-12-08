@@ -44,12 +44,20 @@ public class InMemoryRequestRepository implements RequestRepository {
 
   @Override
   public List<Requests.Request> byProject(UUID tenantId, UUID projectId) {
-    return byTenant(tenantId).stream().filter(r -> r.projectId().equals(projectId)).toList();
+    return byTenant(tenantId).stream()
+        .filter(
+            r ->
+                r.projectId().equals(projectId)
+                    || (r.share() != null && r.share().forProjectId().equals(projectId)))
+        .toList();
   }
 
   @Override
   public int openOn(UUID tenantId, UUID projectId) {
-    return (int) byProject(tenantId, projectId).stream().filter(r -> r.status().isOpen()).count();
+    return (int)
+        byTenant(tenantId).stream()
+            .filter(r -> r.projectId().equals(projectId) && r.status().isOpen())
+            .count();
   }
 
   @Override

@@ -27,6 +27,8 @@ export const PERMISSION_KEYS = [
   'admin.audit.view',
   'org.monitor',
   'org.request',
+  'allocation.view',
+  'allocation.manage',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
@@ -56,6 +58,8 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   'admin.audit.view': 'View audit log',
   'org.monitor': 'See every project and person',
   'org.request': 'Send requests to project admins',
+  'allocation.view': "See people's allocation",
+  'allocation.manage': "Set people's allocation",
 };
 
 /** Grouping drives the layout of the Access screen's permission grid. */
@@ -72,6 +76,7 @@ export const PERMISSION_GROUPS: { label: string; keys: PermissionKey[] }[] = [
   { label: 'Tickets', keys: ['ticket.manage'] },
   { label: 'Administration', keys: ['admin.users.manage', 'admin.roles.manage', 'admin.audit.view'] },
   { label: 'Organisation', keys: ['org.monitor', 'org.request'] },
+  { label: 'Allocation', keys: ['allocation.view', 'allocation.manage'] },
 ];
 
 // ---------------------------------------------------------------------------

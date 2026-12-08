@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { AllocationPanel } from '@/components/AllocationPanel';
 import { RequestList } from '@/components/RequestList';
 import { TabBar } from '@/components/TabBar';
 import { useTracker } from '@/components/TrackerProvider';
@@ -10,6 +11,12 @@ import { ApiError, get, send } from '@/lib/client/api';
 import type { Snapshot } from '@/lib/shared/views';
 import { formatStamp } from '@/lib/shared/views';
 import { todayIso } from '@/lib/shared/tickets';
+import {
+  allocationLine,
+  rangeLabel,
+  type AllocationPerson,
+  type AllocationsView,
+} from '@/lib/shared/allocations';
 import {
   formatHours,
   isFree,
@@ -39,6 +46,7 @@ const TABS = [
   { key: 'projects', label: 'Projects' },
   { key: 'people', label: 'People' },
   { key: 'workload', label: 'Workload' },
+  { key: 'allocation', label: 'Allocation' },
   { key: 'person', label: 'Person' },
   { key: 'requests', label: 'Requests' },
 ] as const;
@@ -64,12 +72,26 @@ function Organisation() {
 
   const [view, setView] = useState<OversightView | null>(null);
   const [requests, setRequests] = useState<RequestView[]>([]);
+  const [allocations, setAllocations] = useState<AllocationsView | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const allowed =
     snapshot.me.is_super_admin || (snapshot.me.organisation_permissions ?? []).includes('org.monitor');
   const mayRaise =
     snapshot.me.is_super_admin || (snapshot.me.organisation_permissions ?? []).includes('org.request');
+  const seesAllocation =
+    snapshot.me.is_super_admin ||
+    (snapshot.me.organisation_permissions ?? []).includes('allocation.view');
+  const tabs = useMemo(
+    () => TABS.filter((entry) => entry.key !== 'allocation' || seesAllocation),
+    [seesAllocation],
+  );
+
+  const loadAllocations = useCallback(async () => {
+    if (!seesAllocation) return;
+    const { data } = await get<AllocationsView>(`/api/v1/allocations?today=${todayIso()}`);
+    setAllocations(data);
+  }, [seesAllocation]);
 
   const loadRequests = useCallback(async () => {
     const { data } = await get<RequestView[]>('/api/v1/requests?scope=organisation');
@@ -81,13 +103,14 @@ function Organisation() {
       const [{ data }] = await Promise.all([
         get<OversightView>(`/api/v1/organisation/oversight?today=${todayIso()}`),
         loadRequests(),
+        loadAllocations(),
       ]);
       setView(data);
       setError(null);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
     }
-  }, [loadRequests]);
+  }, [loadRequests, loadAllocations]);
 
   useEffect(() => {
     if (allowed) void load();
@@ -139,7 +162,7 @@ function Organisation() {
       />
 
       <TabBar
-        tabs={TABS}
+        tabs={tabs}
         tab={tab}
         counts={
           view
@@ -165,14 +188,28 @@ function Organisation() {
         <ProjectsTab view={view} onOpen={(id) => void openProject(id)} />
       ) : null}
       {view && tab === 'people' ? (
-        <PeopleTab view={view} onPick={(id) => go('person', id)} />
+        <PeopleTab view={view} allocations={allocations} onPick={(id) => go('person', id)} />
       ) : null}
       {view && tab === 'workload' ? (
-        <WorkloadTab view={view} onPick={(id) => go('person', id)} />
+        <WorkloadTab view={view} allocations={allocations} onPick={(id) => go('person', id)} />
+      ) : null}
+      {view && tab === 'allocation' ? (
+        allocations ? (
+          <AllocationPanel
+            view={allocations}
+            scope="organisation"
+            onChanged={loadAllocations}
+            onPick={(id) => go('person', id)}
+          />
+        ) : (
+          <div className="lede">Loading…</div>
+        )
       ) : null}
       {view && tab === 'person' ? (
         person ? (
           <PersonTab
+            allocation={allocations?.people.find((entry) => entry.user_id === person.user_id) ?? null}
+            allocationsToday={allocations?.today ?? null}
             view={view}
             person={person}
             onOpen={(id) => void openProject(id)}
@@ -311,7 +348,20 @@ function ProjectsTab({ view, onOpen }: { view: OversightView; onOpen: (id: strin
 
 type PeopleFilter = 'all' | 'free' | 'leave';
 
-function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string) => void }) {
+function PeopleTab({
+  view,
+  allocations,
+  onPick,
+}: {
+  view: OversightView;
+  allocations: AllocationsView | null;
+  onPick: (id: string) => void;
+}) {
+  const allocated = useMemo(
+    () => new Map((allocations?.people ?? []).map((person) => [person.user_id, person])),
+    [allocations],
+  );
+  const [minFree, setMinFree] = useState(0);
   const [filter, setFilter] = useState<PeopleFilter>('all');
   const [project, setProject] = useState('');
   const [search, setSearch] = useState('');
@@ -321,6 +371,7 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
     return view.people.filter((person) => {
       if (filter === 'free' && !isFree(person)) return false;
       if (filter === 'leave' && leaveSoon(person, view.today).length === 0) return false;
+      if (minFree && (allocated.get(person.user_id)?.free_today ?? 100) < minFree) return false;
       if (
         project &&
         !person.org_wide_role &&
@@ -337,7 +388,7 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
       }
       return true;
     });
-  }, [view.people, view.today, filter, project, search]);
+  }, [view.people, view.today, filter, project, search, minFree, allocated]);
 
   return (
     <>
@@ -357,6 +408,20 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
           onClick={() => setFilter('free')}
         />
         <Chip label="On leave" active={filter === 'leave'} onClick={() => setFilter('leave')} />
+        {allocations ? (
+          <select
+            className="input"
+            style={{ height: 30, fontSize: 12, width: 150 }}
+            value={minFree}
+            onChange={(event) => setMinFree(Number(event.target.value))}
+            aria-label="Free time at least"
+          >
+            <option value={0}>Any allocation</option>
+            <option value={20}>At least 20% free</option>
+            <option value={50}>At least 50% free</option>
+            <option value={100}>Wholly free</option>
+          </select>
+        ) : null}
         <select
           className="input"
           style={{ height: 30, fontSize: 12, width: 180 }}
@@ -394,11 +459,12 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
             <th style={{ width: 70 }}>Overdue</th>
             <th style={{ width: 120 }}>Hours this / last week</th>
             <th style={{ width: 160 }}>Leave</th>
+            {allocations ? <th style={{ width: 190 }}>Allocated today</th> : null}
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
-            <NoRows span={7}>Nobody matches.</NoRows>
+            <NoRows span={allocations ? 8 : 7}>Nobody matches.</NoRows>
           ) : (
             rows.map((person) => (
               <tr
@@ -434,6 +500,13 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
                 <td style={{ fontSize: 12 }}>
                   <LeaveSoonCell person={person} today={view.today} />
                 </td>
+                {allocations ? (
+                  <td className="mono" style={{ fontSize: 11 }}>
+                    {allocated.has(person.user_id)
+                      ? allocationLine(allocated.get(person.user_id)!, allocations.today)
+                      : '—'}
+                  </td>
+                ) : null}
               </tr>
             ))
           )}
@@ -502,7 +575,19 @@ function shadeFor(total: number): string | undefined {
  * the open assignments that week touches, per project, with that person's leave hatched in.
  * Counted from the same assignments the Person tab draws, so the two always agree.
  */
-function WorkloadTab({ view, onPick }: { view: OversightView; onPick: (id: string) => void }) {
+function WorkloadTab({
+  view,
+  allocations,
+  onPick,
+}: {
+  view: OversightView;
+  allocations: AllocationsView | null;
+  onPick: (id: string) => void;
+}) {
+  const allocated = useMemo(
+    () => new Map((allocations?.people ?? []).map((person) => [person.user_id, person])),
+    [allocations],
+  );
   const [weekCount, setWeekCount] = useState<number>(8);
   const [project, setProject] = useState('');
   const [busyOnly, setBusyOnly] = useState(false);
@@ -638,6 +723,15 @@ function WorkloadTab({ view, onPick }: { view: OversightView; onPick: (id: strin
                     <div className="mono" style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
                       {row.person.email}
                     </div>
+                    {allocations && allocated.has(row.person.user_id) ? (
+                      <div
+                        className="mono"
+                        style={{ fontSize: 11, color: 'var(--color-accent-700)' }}
+                        title="Allocated today: each project's share, and what is free"
+                      >
+                        {allocationLine(allocated.get(row.person.user_id)!, allocations.today)}
+                      </div>
+                    ) : null}
                   </td>
                   {row.weeks.map((week) => {
                     const shade = shadeFor(week.total);
@@ -734,7 +828,11 @@ function PersonTab({
   requests,
   onRequestsChanged,
   onRaise,
+  allocation,
+  allocationsToday,
 }: {
+  allocation: AllocationPerson | null;
+  allocationsToday: string | null;
   view: OversightView;
   person: OversightPerson;
   onOpen: (id: string) => void;
@@ -770,6 +868,27 @@ function PersonTab({
       ) : (
         <Timeline today={view.today} assignments={open} onOpen={onOpen} />
       )}
+
+      {allocation && allocationsToday ? (
+        <>
+          <SectionHeading>Allocation</SectionHeading>
+          <div className="mono" style={{ fontSize: 12, marginBottom: 'var(--space-2)' }}>
+            Today: {allocationLine(allocation, allocationsToday)}
+          </div>
+          {allocation.rows.length === 0 ? (
+            <div className="lede">No project holds any of {person.display_name}&apos;s time.</div>
+          ) : (
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+              {allocation.rows.map((row, index) => (
+                <li key={`${row.project_id}-${row.from_date}-${index}`}>
+                  {row.project_key} · {row.percent}% · {rangeLabel(row)} · set by {row.set_by}
+                  {row.note ? ` · ${row.note}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : null}
 
       <SectionHeading>Leave, next two weeks</SectionHeading>
       {soon.length === 0 ? (

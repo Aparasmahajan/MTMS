@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ApiError, send } from '@/lib/client/api';
 import { formatStamp } from '@/lib/shared/views';
-import { kindLabel, moveLabel, type RequestView } from '@/lib/shared/requests';
+import { kindLabel, moveLabel, shareLine, type RequestView } from '@/lib/shared/requests';
 
 /**
  * Requests as a list: what was asked, of which project, about whom, where it stands and who moved
@@ -114,10 +114,16 @@ function RequestCard({
               void run(() => send(`/api/v1/requests/${request.id}/status`, 'PATCH', { status }))
             }
           >
-            {moveLabel(status)}
+            {request.kind === 'share' && status === 'accepted' ? 'Accept and give' : moveLabel(status)}
           </button>
         ))}
       </div>
+
+      {shareLine(request) ? (
+        <div style={{ fontSize: 13, marginTop: 'var(--space-2)', fontWeight: 600 }} data-share>
+          {shareLine(request)}
+        </div>
+      ) : null}
 
       <div style={{ fontSize: 13, marginTop: 'var(--space-2)', whiteSpace: 'pre-wrap' }}>
         {request.note}

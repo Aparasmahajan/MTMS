@@ -53,7 +53,17 @@ public enum PermissionKey {
    */
   ORG_MONITOR("org.monitor", "See every project and person"),
   /** Raise requests to project administrators: release somebody, give them work, a note. */
-  ORG_REQUEST("org.request", "Send requests to project admins");
+  ORG_REQUEST("org.request", "Send requests to project admins"),
+  /**
+   * See how much of each person's time each project holds, and what is free. On a project it
+   * shows that project's people with their shares elsewhere; held organisation-wide, everybody.
+   */
+  ALLOCATION_VIEW("allocation.view", "See people's allocation"),
+  /**
+   * Set this project's share of a person, out of their free time, and answer requests for a
+   * share. Held organisation-wide it sets any project's, and may over-allocate on purpose.
+   */
+  ALLOCATION_MANAGE("allocation.manage", "Set people's allocation");
 
   private final String wire;
   private final String label;
@@ -116,7 +126,8 @@ public enum PermissionKey {
       new Group("Sign-off", List.of(PROD_CONFIRM, FNI_DATE, FNI_SIGNOFF)),
       new Group("Tickets", List.of(TICKET_MANAGE)),
       new Group("Administration", List.of(ADMIN_USERS_MANAGE, ADMIN_ROLES_MANAGE, ADMIN_AUDIT_VIEW)),
-      new Group("Organisation", List.of(ORG_MONITOR, ORG_REQUEST)));
+      new Group("Organisation", List.of(ORG_MONITOR, ORG_REQUEST)),
+      new Group("Allocation", List.of(ALLOCATION_VIEW, ALLOCATION_MANAGE)));
 
   /**
    * What the Org admin role holds: the company owner works in every project and runs its people,
@@ -132,5 +143,5 @@ public enum PermissionKey {
    */
   public static final Set<PermissionKey> SUPER_ADMIN_OVERSIGHT =
       Collections.unmodifiableSet(
-          EnumSet.of(PROJECT_VIEW, ADMIN_AUDIT_VIEW, ORG_MONITOR, ORG_REQUEST));
+          EnumSet.of(PROJECT_VIEW, ADMIN_AUDIT_VIEW, ORG_MONITOR, ORG_REQUEST, ALLOCATION_VIEW));
 }

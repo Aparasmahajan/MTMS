@@ -21,7 +21,12 @@ public final class Requests {
     /** Give this person work here. */
     ASSIGN("assign"),
     /** A plain comment to the project's admins. */
-    NOTE("note");
+    NOTE("note"),
+    /**
+     * Give some of this person's time to another project: "can ALPHA have 30% of Dev from 14
+     * Dec?". Asked of the project holding the time; accepting it moves the share.
+     */
+    SHARE("share");
 
     private final String wire;
 
@@ -90,7 +95,8 @@ public final class Requests {
   }
 
   /**
-   * @param subjectUserId the person a release or assign is about; null for a note.
+   * @param subjectUserId the person a release, assign or share is about; null for a note.
+   * @param share what a share request asks for; null for every other kind.
    * @param raisedBy the raiser's name as it was, kept as text like every other record.
    */
   public record Request(
@@ -101,6 +107,7 @@ public final class Requests {
       UUID subjectUserId,
       String note,
       LocalDate dueDate,
+      Share share,
       Status status,
       UUID raisedById,
       String raisedBy,
@@ -110,10 +117,16 @@ public final class Requests {
 
     public Request moved(Status next, String by, Instant at) {
       return new Request(
-          id, tenantId, projectId, kind, subjectUserId, note, dueDate, next, raisedById, raisedBy,
-          raisedAt, by, at);
+          id, tenantId, projectId, kind, subjectUserId, note, dueDate, share, next, raisedById,
+          raisedBy, raisedAt, by, at);
     }
   }
+
+  /**
+   * What a share request asks for: {@code percent} of the person's time, from {@code fromDate} to
+   * {@code toDate} (null: no end), moved from the request's project to {@code forProjectId}.
+   */
+  public record Share(UUID forProjectId, int percent, LocalDate fromDate, LocalDate toDate) {}
 
   public record Comment(
       UUID id, UUID requestId, UUID authorId, String author, String body, Instant createdAt) {}
