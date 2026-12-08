@@ -196,6 +196,27 @@ class OversightServiceTest {
   }
 
   @Test
+  @DisplayName("leave up to twelve weeks ahead is sent, for the Workload tab; past leave is not")
+  void leaveAhead() {
+    db.leave.add(
+        new Work.Leave(
+            UUID.randomUUID(), alpha, dev, TODAY.plusDays(60), TODAY.plusDays(62), "Leave", false,
+            "", "Dev", Instant.now()));
+    db.leave.add(
+        new Work.Leave(
+            UUID.randomUUID(), alpha, dev, TODAY.plusDays(120), TODAY.plusDays(121), "Leave", false,
+            "", "Dev", Instant.now()));
+    db.leave.add(
+        new Work.Leave(
+            UUID.randomUUID(), alpha, dev, TODAY.minusDays(10), TODAY.minusDays(9), "Leave", false,
+            "", "Dev", Instant.now()));
+    OversightView.PersonRow devRow = person(asOlga(), dev);
+    assertEquals(1, devRow.leave().size());
+    assertEquals(TODAY.plusDays(60).toString(), devRow.leave().get(0).startDate());
+    assertFalse(devRow.onLeaveToday());
+  }
+
+  @Test
   @DisplayName("refused without org.monitor across the organisation")
   void refused() {
     assertThrows(

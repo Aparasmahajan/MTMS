@@ -39,8 +39,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OversightService {
 
-  /** How far ahead leave is listed. */
-  private static final int LEAVE_AHEAD_DAYS = 14;
+  /**
+   * How far ahead leave is sent: the Workload tab's longest window, twelve weeks from this
+   * week's Monday. The People and Person tabs show only the next two weeks of it.
+   */
+  private static final int LEAVE_AHEAD_DAYS = 7 * 13;
 
   private static final int RECENT_LOGS = 15;
 
