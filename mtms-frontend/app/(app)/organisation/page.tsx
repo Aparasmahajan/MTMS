@@ -13,6 +13,9 @@ import { todayIso } from '@/lib/shared/tickets';
 import {
   formatHours,
   isFree,
+  leaveSoon,
+  weekStarts,
+  workloadOf,
   type OversightAssignment,
   type OversightPerson,
   type OversightView,
@@ -35,6 +38,7 @@ import {
 const TABS = [
   { key: 'projects', label: 'Projects' },
   { key: 'people', label: 'People' },
+  { key: 'workload', label: 'Workload' },
   { key: 'person', label: 'Person' },
   { key: 'requests', label: 'Requests' },
 ] as const;
@@ -162,6 +166,9 @@ function Organisation() {
       ) : null}
       {view && tab === 'people' ? (
         <PeopleTab view={view} onPick={(id) => go('person', id)} />
+      ) : null}
+      {view && tab === 'workload' ? (
+        <WorkloadTab view={view} onPick={(id) => go('person', id)} />
       ) : null}
       {view && tab === 'person' ? (
         person ? (
@@ -313,7 +320,7 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
     const needle = search.trim().toLowerCase();
     return view.people.filter((person) => {
       if (filter === 'free' && !isFree(person)) return false;
-      if (filter === 'leave' && person.leave.length === 0) return false;
+      if (filter === 'leave' && leaveSoon(person, view.today).length === 0) return false;
       if (
         project &&
         !person.org_wide_role &&
@@ -330,7 +337,7 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
       }
       return true;
     });
-  }, [view.people, filter, project, search]);
+  }, [view.people, view.today, filter, project, search]);
 
   return (
     <>
@@ -425,11 +432,7 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
                   {formatHours(person.hours_this_week)} / {formatHours(person.hours_last_week)}
                 </td>
                 <td style={{ fontSize: 12 }}>
-                  {person.on_leave_today ? <strong>Today</strong> : null}
-                  {!person.on_leave_today && person.leave[0] ? (
-                    <span>from {person.leave[0].start_date}</span>
-                  ) : null}
-                  {person.leave.length === 0 ? '—' : null}
+                  <LeaveSoonCell person={person} today={view.today} />
                 </td>
               </tr>
             ))
@@ -438,6 +441,12 @@ function PeopleTab({ view, onPick }: { view: OversightView; onPick: (id: string)
       </table>
     </>
   );
+}
+
+function LeaveSoonCell({ person, today }: { person: OversightPerson; today: string }) {
+  const soon = leaveSoon(person, today);
+  if (person.on_leave_today) return <strong>Today</strong>;
+  return soon[0] ? <span>from {soon[0].start_date}</span> : <>—</>;
 }
 
 function ProjectRoles({ person }: { person: OversightPerson }) {
@@ -456,6 +465,260 @@ function ProjectRoles({ person }: { person: OversightPerson }) {
           {entry.project_key} · {entry.role}
         </div>
       ))}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Workload
+// ---------------------------------------------------------------------------
+
+const WEEK_CHOICES = [4, 8, 12] as const;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LEAVE_HATCH = 'repeating-linear-gradient(45deg, rgba(181,71,8,.16) 0 3px, transparent 3px 7px)';
+
+/** "7 Dec" */
+function shortDate(date: string): string {
+  return `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+}
+
+/** "3d", "½d", "2½d" */
+function dayCount(days: number): string {
+  const whole = Math.floor(days);
+  const half = days - whole >= 0.5 ? '½' : '';
+  return `${whole || half ? `${whole || ''}${half}` : '0'}d`;
+}
+
+/** Darker the more open assignments a week holds. A shade, not a verdict: nothing says "too many". */
+function shadeFor(total: number): string | undefined {
+  if (total <= 0) return undefined;
+  if (total === 1) return 'var(--color-accent-100)';
+  if (total === 2) return 'var(--color-accent-200)';
+  return 'var(--color-accent-300)';
+}
+
+/**
+ * Who is busy where, week by week: one row per person, one column per week, and in each cell
+ * the open assignments that week touches, per project, with that person's leave hatched in.
+ * Counted from the same assignments the Person tab draws, so the two always agree.
+ */
+function WorkloadTab({ view, onPick }: { view: OversightView; onPick: (id: string) => void }) {
+  const [weekCount, setWeekCount] = useState<number>(8);
+  const [project, setProject] = useState('');
+  const [busyOnly, setBusyOnly] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const weeks = useMemo(() => weekStarts(view.today, weekCount), [view.today, weekCount]);
+
+  const rows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return view.people
+      .filter(
+        (person) =>
+          !project ||
+          person.projects.some((entry) => entry.project_id === project) ||
+          person.assignments.some((entry) => entry.project_id === project),
+      )
+      .filter(
+        (person) =>
+          !needle ||
+          person.display_name.toLowerCase().includes(needle) ||
+          person.email.toLowerCase().includes(needle),
+      )
+      .map((person) => workloadOf(person, weeks, view.today, project || undefined))
+      .filter((row) => !busyOnly || row.weeks.some((week) => week.total > 0) || row.undated.length > 0)
+      .sort((a, b) => a.person.display_name.localeCompare(b.person.display_name));
+  }, [view.people, view.today, weeks, project, busyOnly, search]);
+
+  const freeThisWeek = rows.filter((row) => row.weeks[0]?.total === 0 && row.weeks[0]?.leave_days === 0).length;
+  const awayThisWeek = rows.filter((row) => (row.weeks[0]?.leave_days ?? 0) > 0).length;
+
+  return (
+    <>
+      <div
+        style={{
+          display: 'flex',
+          gap: 'var(--space-2)',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          marginBottom: 'var(--space-3)',
+        }}
+      >
+        {WEEK_CHOICES.map((count) => (
+          <Chip
+            key={count}
+            label={`${count} weeks`}
+            active={weekCount === count}
+            onClick={() => setWeekCount(count)}
+          />
+        ))}
+        <Chip
+          label="Only people with work"
+          active={busyOnly}
+          onClick={() => setBusyOnly((value) => !value)}
+        />
+        <select
+          className="input"
+          style={{ height: 30, fontSize: 12, width: 180 }}
+          value={project}
+          onChange={(event) => setProject(event.target.value)}
+          aria-label="Only one project's work"
+        >
+          <option value="">Every project</option>
+          {view.projects
+            .filter((entry) => !entry.archived)
+            .map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.key}
+              </option>
+            ))}
+        </select>
+        <input
+          className="input"
+          style={{ height: 30, fontSize: 12, width: 200 }}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Name or email"
+          aria-label="Find a person"
+        />
+        <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
+          {rows.length} people · this week {freeThisWeek} with nothing due, {awayThisWeek} with leave
+        </span>
+      </div>
+
+      <div style={{ overflowX: 'auto' }}>
+        <table className="table" style={{ minWidth: 260 + 120 * (weeks.length + 1) }} data-workload>
+          <thead>
+            <tr>
+              <th
+                style={{
+                  width: 220,
+                  position: 'sticky',
+                  left: 0,
+                  background: 'var(--color-surface)',
+                  zIndex: 1,
+                }}
+              >
+                Person
+              </th>
+              {weeks.map((start, index) => (
+                <th key={start} style={{ width: 120, whiteSpace: 'nowrap' }}>
+                  {index === 0 ? 'This week' : `w/c ${shortDate(start)}`}
+                  {index === 0 ? (
+                    <div style={{ fontWeight: 400, fontSize: 11 }}>w/c {shortDate(start)}</div>
+                  ) : null}
+                </th>
+              ))}
+              <th style={{ width: 120 }} title="Open work with no due date: on their plate, in no week">
+                No due date
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <NoRows span={weeks.length + 2}>Nobody matches.</NoRows>
+            ) : (
+              rows.map((row) => (
+                <tr
+                  key={row.person.user_id}
+                  onClick={() => onPick(row.person.user_id)}
+                  style={{ cursor: 'pointer' }}
+                  title={`Everything ${row.person.display_name} is on`}
+                  data-person={row.person.email}
+                >
+                  <td
+                    style={{
+                      position: 'sticky',
+                      left: 0,
+                      background: 'var(--color-surface)',
+                      zIndex: 1,
+                    }}
+                  >
+                    <div>{row.person.display_name}</div>
+                    <div className="mono" style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>
+                      {row.person.email}
+                    </div>
+                  </td>
+                  {row.weeks.map((week) => {
+                    const shade = shadeFor(week.total);
+                    const background =
+                      week.leave_days > 0
+                        ? shade
+                          ? `${LEAVE_HATCH}, ${shade}`
+                          : LEAVE_HATCH
+                        : shade;
+                    return (
+                      <td
+                        key={week.start}
+                        data-week={week.start}
+                        data-total={week.total}
+                        style={{ background, fontSize: 12, verticalAlign: 'top', lineHeight: 1.4 }}
+                        title={
+                          `${week.total} open assignment${week.total === 1 ? '' : 's'}` +
+                          (week.leave_days ? ` · ${dayCount(week.leave_days)} leave` : '')
+                        }
+                      >
+                        {week.projects.map((entry) => (
+                          <div key={entry.project_key}>
+                            <span style={{ fontFamily: 'var(--font-heading)', letterSpacing: '.06em' }}>
+                              {entry.project_key}
+                            </span>{' '}
+                            <span className="mono">{entry.count}</span>
+                            {entry.overdue ? (
+                              <span style={{ color: 'var(--color-danger)' }}> · {entry.overdue} late</span>
+                            ) : null}
+                          </div>
+                        ))}
+                        {week.leave_days ? (
+                          <div style={{ color: 'var(--color-warning)', fontWeight: 600 }}>
+                            Leave {dayCount(week.leave_days)}
+                          </div>
+                        ) : null}
+                        {week.total === 0 && !week.leave_days ? (
+                          <span style={{ color: 'var(--color-neutral-400)' }}>—</span>
+                        ) : null}
+                      </td>
+                    );
+                  })}
+                  <td style={{ fontSize: 12, verticalAlign: 'top' }}>
+                    {row.undated.length === 0 ? (
+                      <span style={{ color: 'var(--color-neutral-400)' }}>—</span>
+                    ) : (
+                      row.undated.map((entry) => (
+                        <div key={entry.project_key}>
+                          <span style={{ fontFamily: 'var(--font-heading)', letterSpacing: '.06em' }}>
+                            {entry.project_key}
+                          </span>{' '}
+                          <span className="mono">{entry.count}</span>
+                        </div>
+                      ))
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          gap: 'var(--space-4)',
+          flexWrap: 'wrap',
+          fontSize: 12,
+          color: 'var(--color-neutral-600)',
+          marginTop: 'var(--space-3)',
+        }}
+      >
+        <span>Each cell: open assignments that week touches, per project (planned start → due date).</span>
+        <span>Darker: more assignments.</span>
+        <span>
+          <span style={{ display: 'inline-block', width: 14, height: 10, background: LEAVE_HATCH, verticalAlign: 'middle' }} />{' '}
+          leave (Mon–Fri days)
+        </span>
+        <span>Late work stays in this week until it is done.</span>
+      </div>
     </>
   );
 }
@@ -482,6 +745,7 @@ function PersonTab({
 }) {
   const open = person.assignments.filter((assignment) => assignment.status !== 'done');
   const done = person.assignments.length - open.length;
+  const soon = leaveSoon(person, view.today);
 
   return (
     <>
@@ -508,11 +772,11 @@ function PersonTab({
       )}
 
       <SectionHeading>Leave, next two weeks</SectionHeading>
-      {person.leave.length === 0 ? (
+      {soon.length === 0 ? (
         <div className="lede">None recorded.</div>
       ) : (
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
-          {person.leave.map((leave, index) => (
+          {soon.map((leave, index) => (
             <li key={`${leave.project_key}-${leave.start_date}-${index}`}>
               {leave.start_date === leave.end_date
                 ? leave.start_date
