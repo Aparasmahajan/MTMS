@@ -46,6 +46,8 @@ export interface OrganisationView {
   configured_project_count: number;
   user_count: number;
   sub_module_count: number;
+  /** Requests from its Org admins to its projects, not yet done or declined. Optional for older servers. */
+  open_requests?: number;
   /** Who can administer it, so an organisation is never left without an owner. */
   admins: { display_name: string; email: string; status: string }[];
   /**
@@ -56,6 +58,11 @@ export interface OrganisationView {
    * Optional because the static demo's runtime does not send it yet; read it with `?? []`.
    */
   org_wide_admins?: ProjectAdminView[];
+  /**
+   * Org admins: the company owner and whoever they share it with. They see every project and
+   * person and staff the projects, but are not administrators. Optional for older servers.
+   */
+  org_admins?: ProjectAdminView[];
   projects: PlatformProjectView[];
 }
 

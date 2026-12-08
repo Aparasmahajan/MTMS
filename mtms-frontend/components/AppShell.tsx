@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { send } from '@/lib/client/api';
+import { get, send } from '@/lib/client/api';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { Snapshot } from '@/lib/shared/views';
 import { useTracker } from './TrackerProvider';
@@ -41,13 +41,32 @@ function tabsFor(
     { label: 'Schedule', href: '/schedule', match: '/schedule' },
     { label: 'Tickets', href: '/tickets', match: '/tickets', badge: ticketBadge },
     { label: 'Drift', href: '/drift', match: '/drift' },
+    // Every project and person, for the company owner and the platform. Held organisation-wide.
+    ...(snapshot.me.is_super_admin ||
+    (snapshot.me.organisation_permissions ?? []).includes('org.monitor')
+      ? [{ label: 'Organisation', href: '/organisation', match: '/organisation' }]
+      : []),
   ];
 }
+
+/** A count beside a menu entry: dark rather than red, since an open request is not late. */
+const COUNT_BADGE = {
+  marginLeft: 6,
+  minWidth: 18,
+  padding: '0 5px',
+  fontSize: 11,
+  lineHeight: '18px',
+  textAlign: 'center',
+  fontFamily: 'var(--font-body)',
+  background: 'var(--color-text)',
+  color: 'var(--color-bg)',
+} as const;
 
 /** Setting the project up and seeing who did what: out of the row everybody uses every day. */
 const ADMIN_LINKS = [
   { label: 'Configure', href: '/configure', note: 'columns, stages, workflow, wording' },
   { label: 'Access', href: '/access', note: 'people, teams and permissions' },
+  { label: 'Requests', href: '/requests', note: 'what the organisation has asked of this project' },
   { label: 'Audit', href: '/audit', note: 'every change, who and when' },
 ];
 
@@ -65,6 +84,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const closeAdmin = useCallback(() => setAdminOpen(false), []);
   useDismiss(adminRoot, adminOpen, closeAdmin);
   const adminActive = ADMIN_LINKS.some((link) => pathname.startsWith(link.href));
+  // Requests are for whoever manages people here; the service counts them only for those.
+  const managesPeople = can('assignment.manage') || can('project.members.manage');
+  const openRequests = snapshot.me.open_requests ?? 0;
+  const adminLinks = ADMIN_LINKS.filter((link) => link.href !== '/requests' || managesPeople);
 
   const tabs = tabsFor(snapshot);
   const isActive = (match: string) =>
@@ -78,6 +101,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
     // Only on success. On a failure the error banner says why, and moving to the dashboard of
     // the project they were already in reads as though the switch had worked.
+    if (switched) router.push('/');
+  }
+
+  const otherOrganisations = (snapshot.me.organisations ?? []).filter(
+    (organisation) => organisation.id !== snapshot.org.id,
+  );
+
+  /**
+   * A session belongs to one organisation, so moving to another is a new session there — the
+   * service issues it and ends this one — and then a fresh snapshot, from that organisation's
+   * default project.
+   */
+  async function pickOrganisation(tenantId: string) {
+    setSwitcherOpen(false);
+    const switched = await apply(null, async () => {
+      await send('/api/v1/auth/switch-organisation', 'POST', { tenant_id: tenantId });
+      return get<Snapshot>('/api/v1/snapshot');
+    });
     if (switched) router.push('/');
   }
 
@@ -157,6 +198,45 @@ export function AppShell({ children }: { children: ReactNode }) {
             <i className="corner tr" />
             <i className="corner bl" />
             <i className="corner br" />
+            {otherOrganisations.length > 0 ? (
+              <>
+                <div
+                  className="kicker"
+                  style={{
+                    padding: 'var(--space-3) var(--space-4)',
+                    borderBottom: '1px solid var(--color-divider)',
+                    letterSpacing: '.13em',
+                  }}
+                >
+                  Other organisations
+                </div>
+                {otherOrganisations.map((organisation) => (
+                  <button
+                    key={organisation.id}
+                    type="button"
+                    onClick={() => pickOrganisation(organisation.id)}
+                    className="hoverable"
+                    style={{
+                      display: 'flex',
+                      width: '100%',
+                      alignItems: 'baseline',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-3) var(--space-4)',
+                      borderBottom: '1px solid var(--color-divider)',
+                      border: 0,
+                      background: 'transparent',
+                      textAlign: 'left',
+                      color: 'inherit',
+                    }}
+                  >
+                    <span style={{ flex: 1, fontFamily: 'var(--font-heading)', fontSize: 16 }}>
+                      {organisation.name}
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>switch</span>
+                  </button>
+                ))}
+              </>
+            ) : null}
             <div
               className="kicker"
               style={{
@@ -338,7 +418,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 color: adminActive ? 'var(--color-text)' : 'var(--color-neutral-700)',
               }}
             >
-              Admin <span aria-hidden style={{ fontSize: 10 }}>▾</span>
+              Admin
+              {openRequests ? (
+                <span style={COUNT_BADGE} title={`${openRequests} open requests`}>
+                  {openRequests}
+                </span>
+              ) : null}
+              <span aria-hidden style={{ fontSize: 10 }}>▾</span>
               {adminActive ? (
                 <span
                   style={{
@@ -366,7 +452,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   boxShadow: 'var(--shadow-md)',
                 }}
               >
-                {ADMIN_LINKS.map((link) => (
+                {adminLinks.map((link) => (
                   <Link
                     key={link.href}
                     href={link.href}
@@ -381,7 +467,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                       fontWeight: pathname.startsWith(link.href) ? 600 : 400,
                     }}
                   >
-                    <div style={{ fontSize: 13 }}>{link.label}</div>
+                    <div style={{ fontSize: 13 }}>
+                      {link.label}
+                      {link.href === '/requests' && openRequests ? (
+                        <span style={COUNT_BADGE}>
+                          {openRequests}
+                        </span>
+                      ) : null}
+                    </div>
                     <div style={{ fontSize: 11, color: 'var(--color-neutral-600)' }}>{link.note}</div>
                   </Link>
                 ))}

@@ -7,6 +7,8 @@ import { Blueprint } from '@/components/primitives';
 import { send } from '@/lib/client/api';
 import { leaveOn, today, urgencyColor, urgencyOf, workOf } from '@/lib/shared/schedule';
 import type { OwnerGroupView, Snapshot } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
+import { PersonName } from '@/components/PersonName';
 
 /**
  * Team & assignments — every module and sub-module against every team, in one grid.
@@ -151,7 +153,7 @@ export function AssignmentsGrid() {
                               textDecoration: person.status === 'done' ? 'line-through' : undefined,
                             }}
                           >
-                            {person.display_name}
+                            <PersonName userId={person.user_id}>{person.display_name}</PersonName>
                             {leaveOn(person.user_id, now, leave) ? (
                               <span style={{ color: 'var(--color-warning)', marginLeft: 4 }} title={`${leaveOn(person.user_id, now, leave)?.type} today`}>
                                 · away
@@ -175,7 +177,7 @@ export function AssignmentsGrid() {
                             .filter((person) => !taken.has(person.id))
                             .map((person) => (
                               <option key={person.id} value={person.id}>
-                                {person.display_name}
+                                {personLabel(person.display_name, person.email)}
                               </option>
                             ))}
                         </select>

@@ -60,6 +60,10 @@ public class InMemoryDatabase {
 
   public final List<Work.Log> workLogs = new CopyOnWriteArrayList<>();
   public final List<Work.Leave> leave = new CopyOnWriteArrayList<>();
+
+  public final List<io.mtms.domain.model.Requests.Request> requests = new CopyOnWriteArrayList<>();
+  public final List<io.mtms.domain.model.Requests.Comment> requestComments =
+      new CopyOnWriteArrayList<>();
   public final Map<UUID, Work.Settings> workSettings = new ConcurrentHashMap<>();
   public final List<io.mtms.domain.model.Process.Stage> processStages = new CopyOnWriteArrayList<>();
   public final List<io.mtms.domain.model.Tickets.Stage> ticketStages = new CopyOnWriteArrayList<>();

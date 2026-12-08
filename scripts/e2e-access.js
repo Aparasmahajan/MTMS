@@ -87,13 +87,13 @@ const memberIn = (s, email) => s.members.find((m) => m.email === email);
 
   await call('invite one (project scope)', '/api/v1/invitations', 'POST', {
     email: oneEmail,
-    display_name: 'Sweep One',
+    display_name: `Sweep One ${stamp}`,
     role_id: viewer.id,
     org_wide: false,
   });
   await call('invite two (project scope)', '/api/v1/invitations', 'POST', {
     email: twoEmail,
-    display_name: 'Sweep Two',
+    display_name: `Sweep Two ${stamp}`,
     role_id: viewer.id,
     org_wide: false,
   });
@@ -248,11 +248,14 @@ const memberIn = (s, email) => s.members.find((m) => m.email === email);
   );
 
   // --- The permission toggle, which is the live bug -------------------------
-  const role = s.roles.find((r) => r.name === 'QA') ?? s.roles.find((r) => !r.hidden);
+  // Keys that exist. `defect.create` was here, and it went when defects became tickets (V8).
+  const candidates = ['admin.audit.view', 'ticket.manage', 'project.view'];
+  const role =
+    s.roles.find((r) => r.name === 'QA') ??
+    s.roles.find((r) => !r.hidden && candidates.some((p) => !r.permissions.includes(p))) ??
+    s.roles.find((r) => !r.hidden);
   const before = role.permissions.length;
-  const target = ['admin.audit.view', 'defect.create', 'project.view'].find(
-    (p) => !role.permissions.includes(p),
-  );
+  const target = candidates.find((p) => !role.permissions.includes(p));
 
   if (target) {
     await call(
@@ -372,7 +375,7 @@ const memberIn = (s, email) => s.members.find((m) => m.email === email);
     // Project-scoped, deliberately: org_wide false is the case that must be refused.
     const invited = await raw('/api/v1/invitations', 'POST', {
       email: creatorEmail,
-      display_name: 'Sweep Creator',
+      display_name: `Sweep Creator ${creatorEmail.split('@')[0]}`,
       role_id: roleId,
       org_wide: false,
     });

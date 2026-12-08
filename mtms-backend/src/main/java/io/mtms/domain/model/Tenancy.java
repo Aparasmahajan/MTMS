@@ -34,8 +34,12 @@ public final class Tenancy {
   public record Tenant(UUID id, String name, String slug, TenantStatus status, Instant createdAt) {}
 
   /**
-   * A person, inside exactly one organisation. The same email address may exist in two
-   * organisations as two separate accounts — the uniqueness constraint is on the pair.
+   * A person's seat in one organisation.
+   *
+   * <p>The person is the account behind it: one per email, across every organisation (V11).
+   * Email, name, super-admin flag and last sign-in are the account's, and are the same on every
+   * seat the account holds. {@code status} and the invitation are the seat's own — somebody can be
+   * active in one organisation and deactivated in another.
    *
    * @param isSuperAdmin platform level, above tenancy, and deliberately <em>not</em> a
    *     {@link PermissionKey}. See the note on that enum: a permission an organisation's own
@@ -50,6 +54,24 @@ public final class Tenancy {
       UserStatus status,
       Instant lastLoginAt,
       Instant createdAt) {}
+
+  /**
+   * The person behind every seat with this email.
+   *
+   * @param hasPassword false until they first accept an invitation. An invitation to an account
+   *     that has one asks for it rather than replacing it.
+   */
+  public record Account(String email, String displayName, boolean hasPassword, boolean isSuperAdmin) {}
+
+  /** One of the organisations an account is seated in, as the organisation switcher lists it. */
+  public record Seat(
+      UUID userId, UUID tenantId, String tenantName, TenantStatus tenantStatus, UserStatus status) {
+
+    /** Somewhere this person can actually work right now. */
+    public boolean isOpen(boolean superAdmin) {
+      return status == UserStatus.ACTIVE && (superAdmin || tenantStatus == TenantStatus.ACTIVE);
+    }
+  }
 
   /**
    * The credential half of a user. Never leaves the service — there is no DTO that carries it

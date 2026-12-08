@@ -106,15 +106,29 @@ public final class Permissions {
           "admin",
           "Admin",
           "owns projects",
-          "Everything in the organisation: projects, roles, users, configuration, audit.",
+          "Everything, including editing roles. On one project, or on all projects when given"
+              + " across the organisation.",
           EnumSet.allOf(PermissionKey.class)),
       new SeededRole(
           "subadmin",
           "Sub-admin",
           "delegated",
-          "Everything the admin can do except creating projects and editing roles.",
+          "Everything an Admin can do on a project except creating projects and editing roles.",
+          // Oversight belongs to the owner and their Org admins, not to a delegate.
           EnumSet.complementOf(
-              EnumSet.of(PermissionKey.PROJECT_CREATE, PermissionKey.ADMIN_ROLES_MANAGE))),
+              EnumSet.of(
+                  PermissionKey.PROJECT_CREATE,
+                  PermissionKey.ADMIN_ROLES_MANAGE,
+                  PermissionKey.ORG_MONITOR,
+                  PermissionKey.ORG_REQUEST))),
+      new SeededRole(
+          "orgadmin",
+          "Org admin",
+          "company owner",
+          "Everything in the organisation except editing roles: works in every project, sees every"
+              + " person and request, invites people and gives them roles, sends requests to"
+              + " project admins.",
+          EnumSet.copyOf(PermissionKey.ORG_ADMIN)),
       new SeededRole(
           "release",
           "Release mgr",

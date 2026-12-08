@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTracker } from '@/components/TrackerProvider';
 import { send } from '@/lib/client/api';
 import { assignable, daysInStage, isOverdue, TICKET_TYPES, todayIso } from '@/lib/shared/tickets';
-import { formatStamp, type Snapshot, type ThreadView, type TicketType } from '@/lib/shared/views';
+import { formatStamp, personLabel, type Snapshot, type ThreadView, type TicketType } from '@/lib/shared/views';
 import { OverdueTag, patchTicket, quietButton, withMentions } from './TicketBits';
 
 /**
@@ -88,7 +88,7 @@ export function TicketDetail({ ticket }: { ticket: ThreadView }) {
             <option value="">Unassigned</option>
             {people.map((person) => (
               <option key={person.id} value={person.id}>
-                {person.name}
+                {personLabel(person.name, person.email)}
               </option>
             ))}
             {ticket.assignee_id && !people.some((person) => person.id === ticket.assignee_id) ? (

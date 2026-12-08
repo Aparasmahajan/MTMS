@@ -46,7 +46,7 @@ public class PlatformController {
       @NotBlank String name, String slug, @NotBlank String adminEmail, String adminName) {}
 
   /**
-   * Creates an organisation, its seven roles and an invitation for its first administrator.
+   * Creates an organisation, its seeded roles and an invitation for its first administrator.
    *
    * <p>The acceptance link comes back in {@code meta}. Mail delivery is attempted but never
    * allowed to fail the request — the account and its single-use link already exist by then, so
@@ -164,6 +164,39 @@ public class PlatformController {
 
     platform.removeOrganisationAdministrator(actor, tenantId, membershipId);
     return ApiResponse.ok(platform.view(actor));
+  }
+
+  /** Makes somebody Org admin: the company owner, with every right except editing roles. */
+  @PostMapping("/organisations/{id}/org-admins")
+  public ApiResponse.Success<PlatformView> addOrgAdmin(
+      @PathVariable("id") UUID tenantId,
+      @Valid @RequestBody AdministratorRequest request,
+      Actor actor) {
+
+    PlatformUseCases.AssignedAdministrator assigned =
+        platform.assignOrgAdmin(actor, tenantId, request.email(), request.displayName());
+    return ApiResponse.ok(platform.view(actor), assignedMeta(assigned));
+  }
+
+  @DeleteMapping("/organisations/{id}/org-admins/{membershipId}")
+  public ApiResponse.Success<PlatformView> removeOrgAdmin(
+      @PathVariable("id") UUID tenantId,
+      @PathVariable("membershipId") UUID membershipId,
+      Actor actor) {
+
+    platform.removeOrgAdmin(actor, tenantId, membershipId);
+    return ApiResponse.ok(platform.view(actor));
+  }
+
+  /**
+   * Gives the super admin a seat in the organisation, without a role, and logs it. The screen
+   * then calls {@code /auth/switch-organisation} to move the session there.
+   */
+  @PostMapping("/organisations/{id}/open")
+  public ApiResponse.Success<Map<String, Object>> open(
+      @PathVariable("id") UUID tenantId, Actor actor) {
+    platform.openOrganisation(actor, tenantId);
+    return ApiResponse.ok(Map.of("tenant_id", tenantId.toString()));
   }
 
   /**

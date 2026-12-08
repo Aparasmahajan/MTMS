@@ -33,6 +33,9 @@ export default function PlatformPage() {
   const [orgAdminDrafts, setOrgAdminDrafts] = useState<Record<string, string>>({});
   const [adminNameDrafts, setAdminNameDrafts] = useState<Record<string, string>>({});
   const [orgAdminNameDrafts, setOrgAdminNameDrafts] = useState<Record<string, string>>({});
+  // Org admins (company owners), as distinct from the organisation-wide administrators above.
+  const [ownerDrafts, setOwnerDrafts] = useState<Record<string, string>>({});
+  const [ownerNameDrafts, setOwnerNameDrafts] = useState<Record<string, string>>({});
 
   // Issued links are written down rather than only announced. The notice bar they used to live
   // in is dismissible and clears on the next action, and the server keeps only a hash of each
@@ -92,7 +95,7 @@ export default function PlatformPage() {
         url: String(meta.accept_url),
       });
       setNotice(
-        `${meta.admin_email} is invited as the administrator. ${meta.delivery_detail ?? ''} The single-use link, kept under "Invitation links issued here" until you clear it: ${meta.accept_url}`,
+        `${meta.admin_email} is invited as the Admin. ${meta.delivery_detail ?? ''} The single-use link, kept under "Invitation links issued here" until you clear it: ${meta.accept_url}`,
       );
     }
   }
@@ -106,7 +109,7 @@ export default function PlatformPage() {
     if (meta?.key) {
       setProjectDrafts((current) => ({ ...current, [tenantId]: '' }));
       setNotice(
-        `${meta.key} created, empty. Its administrator defines the deliverable columns, modules and stages on the Configure screen — a project arrives with no process of its own.`,
+        `${meta.key} created, empty. Its Admin defines the deliverable columns, modules and stages on the Configure screen — a project arrives with no process of its own.`,
       );
     }
   }
@@ -155,7 +158,7 @@ export default function PlatformPage() {
     }
     setNotice(
       meta.invited
-        ? `${meta.admin_email} is invited as an administrator of ${where}. ${meta.delivery_detail ?? ''} The single-use link, kept under "Invitation links issued here" until you clear it: ${meta.accept_url}`
+        ? `${meta.admin_email} is invited as an Admin of ${where}. ${meta.delivery_detail ?? ''} The single-use link, kept under "Invitation links issued here" until you clear it: ${meta.accept_url}`
         : `${meta.admin_email} now administers ${where}. They already had an account in this organisation, so there is nothing to send.`,
     );
   }
@@ -207,6 +210,64 @@ Any link sent to them before this stops ` +
     await run(() =>
       send<PlatformView>(`/api/v1/platform/${scope}/${id}/admins/${membershipId}`, 'DELETE'),
     );
+  }
+
+  /** Makes somebody Org admin: the company owner, set once, with every right except editing roles. */
+  async function addOwner(tenantId: string, where: string) {
+    const email = (ownerDrafts[tenantId] ?? '').trim();
+    if (!email) return;
+    const displayName = (ownerNameDrafts[tenantId] ?? '').trim();
+
+    const meta = await run(() =>
+      send<PlatformView>(`/api/v1/platform/organisations/${tenantId}/org-admins`, 'POST', {
+        email,
+        ...(displayName ? { display_name: displayName } : {}),
+      }),
+    );
+    if (!meta) return;
+
+    setOwnerDrafts((current) => ({ ...current, [tenantId]: '' }));
+    setOwnerNameDrafts((current) => ({ ...current, [tenantId]: '' }));
+    if (meta.invited && meta.accept_url) {
+      issued.record({ email: String(meta.admin_email), where, url: String(meta.accept_url) });
+    }
+    setNotice(
+      meta.invited
+        ? `${meta.admin_email} is invited as Org admin of ${where}. ${meta.delivery_detail ?? ''} The single-use link, kept under "Invitation links issued here" until you clear it: ${meta.accept_url}`
+        : `${meta.admin_email} is now Org admin of ${where}. They already had an account in this organisation, so there is nothing to send.`,
+    );
+  }
+
+  async function removeOwner(tenantId: string, membershipId: string, question: string) {
+    if (!window.confirm(question)) return;
+    await run(() =>
+      send<PlatformView>(`/api/v1/platform/organisations/${tenantId}/org-admins/${membershipId}`, 'DELETE'),
+    );
+  }
+
+  /**
+   * Opens an organisation from the inside, read-only for the work: seats this account there with
+   * no role (once), writes it to the platform log, then moves the session into it.
+   */
+  async function openOrganisation(tenantId: string, name: string) {
+    if (
+      !window.confirm(
+        `Open ${name}?\n\nYou will see every project and person in it. Changing any work needs a role there. The visit is written to the platform log.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await send(`/api/v1/platform/organisations/${tenantId}/open`, 'POST');
+      await send('/api/v1/auth/switch-organisation', 'POST', { tenant_id: tenantId });
+      router.push('/organisation');
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not reach the server.');
+      setBusy(false);
+    }
   }
 
   if (!view) {
@@ -268,7 +329,7 @@ Any link sent to them before this stops ` +
       <PageTitle
         kicker="Platform"
         title="Organisations"
-        lede="An organisation owns its projects, its people and its own definition of done. This screen creates the shell — the organisation, its first administrator, and empty projects — and nothing inside it."
+        lede="An organisation owns its projects, its people and its own definition of done. This screen creates the shell — the organisation, its first Admin, and empty projects — and nothing inside it."
       />
 
       <Blueprint style={{ marginBottom: 'var(--space-8)' }}>
@@ -286,7 +347,7 @@ Any link sent to them before this stops ` +
             New organisation
           </h4>
           <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
-            created with the seven standard roles and one invited administrator
+            created with the seven standard roles and one invited Admin
           </span>
         </div>
 
@@ -319,7 +380,7 @@ Any link sent to them before this stops ` +
             value={adminEmail}
             onChange={(event) => setAdminEmail(event.target.value)}
             placeholder="First admin, name@mail.com"
-            aria-label="Administrator email"
+            aria-label="Admin email"
           />
           <input
             className="input"
@@ -327,7 +388,7 @@ Any link sent to them before this stops ` +
             value={adminName}
             onChange={(event) => setAdminName(event.target.value)}
             placeholder="Their display name"
-            aria-label="Administrator name"
+            aria-label="Admin name"
           />
           <button type="submit" className="btn btn-primary" disabled={busy}>
             Create organisation
@@ -342,7 +403,7 @@ Any link sent to them before this stops ` +
             textWrap: 'pretty',
           }}
         >
-          The administrator arrives by invitation and sets their own password, exactly as
+          The Admin arrives by invitation and sets their own password, exactly as
           every other user does — the platform never sets a password for anyone. From then on
           they own the organisation: its projects, its roles and its people.
         </div>
@@ -378,6 +439,12 @@ Any link sent to them before this stops ` +
               {organisation.project_count}{' '}
               {organisation.project_count === 1 ? 'project' : 'projects'} ·{' '}
               {organisation.sub_module_count} modules · {organisation.user_count} people
+              {organisation.open_requests ? (
+                <>
+                  {' '}· {organisation.open_requests} open{' '}
+                  {organisation.open_requests === 1 ? 'request' : 'requests'}
+                </>
+              ) : null}
             </span>
             <button
               type="button"
@@ -393,10 +460,23 @@ Any link sent to them before this stops ` +
             >
               {organisation.status === 'active' ? 'Suspend' : 'Restore'}
             </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy || organisation.project_count === 0}
+              title={
+                organisation.project_count === 0
+                  ? 'Nothing to open yet: it has no projects.'
+                  : `See ${organisation.name} from the inside. Read-only for the work; logged.`
+              }
+              onClick={() => void openOrganisation(organisation.id, organisation.name)}
+            >
+              Open
+            </button>
           </div>
 
           {/*
-            Organisation-wide administrators, above the projects rather than inside one.
+            Admins of all projects, above the projects rather than inside one.
 
             This is the grant that explains why the same name appears on every project row
             below, and it is the only place it can be taken away — a project row cannot offer
@@ -476,7 +556,7 @@ Any link sent to them before this stops ` +
                       'organisations',
                       organisation.id,
                       admin.membership_id,
-                      `Remove ${admin.display_name} as administrator of all ${organisation.project_count} projects in ${organisation.name}?`,
+                      `Remove ${admin.display_name} as Admin of all ${organisation.project_count} projects in ${organisation.name}?`,
                     )
                   }
                   style={{
@@ -510,7 +590,7 @@ Any link sent to them before this stops ` +
                   }))
                 }
                 placeholder="name@company.com"
-                aria-label={`Assign an administrator to every project in ${organisation.name}`}
+                aria-label={`Assign an Admin to every project in ${organisation.name}`}
               />
               <input
                 className="input"
@@ -523,7 +603,137 @@ Any link sent to them before this stops ` +
                   }))
                 }
                 placeholder="Their name"
-                aria-label={`Name for the new administrator of ${organisation.name}`}
+                aria-label={`Name for the new Admin of ${organisation.name}`}
+              />
+              <button type="submit" className="btn btn-secondary" disabled={busy}>
+                Assign
+              </button>
+            </form>
+          </div>
+
+          {/*
+            Org admins: the company owner. Set once for the whole organisation, they work in every
+            project and run its people; only editing role definitions stays with Admin. Listed on
+            their own row because they are not the organisation's Admins.
+          */}
+          <div
+            className="bordered"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+              flexWrap: 'wrap',
+              padding: 'var(--space-3) var(--space-4)',
+              marginBottom: 'var(--space-3)',
+            }}
+          >
+            <span
+              className="kicker"
+              style={{ fontSize: 11, width: 200, flex: 'none', letterSpacing: '.09em' }}
+            >
+              Org admins
+            </span>
+
+            {(organisation.org_admins ?? []).length === 0 ? (
+              <span style={{ fontSize: 12, color: 'var(--color-neutral-700)' }}>
+                Nobody oversees {organisation.name} yet.
+              </span>
+            ) : null}
+
+            {(organisation.org_admins ?? []).map((owner) => (
+              <span
+                key={owner.membership_id}
+                title={`${owner.email} runs every project in ${organisation.name}, including ones created later`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 12,
+                  padding: '1px 8px',
+                  border: '1px solid var(--color-neutral-400)',
+                  color: 'var(--color-neutral-700)',
+                }}
+              >
+                {owner.display_name}
+                {owner.status === 'invited' ? (
+                  <>
+                    <span style={{ color: 'var(--color-neutral-600)' }}>· invited</span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title={`Issue a fresh single-use link for ${owner.email}. The previous one stops working.`}
+                      onClick={() =>
+                        void reissue(organisation.id, organisation.name, owner.user_id, owner.email)
+                      }
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        padding: 0,
+                        fontSize: 11,
+                        cursor: busy ? 'not-allowed' : 'pointer',
+                        color: 'var(--color-neutral-600)',
+                        textDecoration: 'underline',
+                      }}
+                    >
+                      reissue link
+                    </button>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className="mono"
+                  disabled={busy}
+                  title={`Remove ${owner.email} as Org admin of ${organisation.name}`}
+                  aria-label={`Remove ${owner.email} as Org admin of ${organisation.name}`}
+                  onClick={() =>
+                    void removeOwner(
+                      organisation.id,
+                      owner.membership_id,
+                      `Remove ${owner.display_name} as Org admin of ${organisation.name}? Any project roles they hold stay.`,
+                    )
+                  }
+                  style={{
+                    border: 0,
+                    background: 'transparent',
+                    padding: 0,
+                    cursor: busy ? 'not-allowed' : 'pointer',
+                    color: 'var(--color-neutral-600)',
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void addOwner(organisation.id, organisation.name);
+              }}
+              style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}
+            >
+              <input
+                className="input"
+                style={{ width: 220, height: 28, fontSize: 12 }}
+                value={ownerDrafts[organisation.id] ?? ''}
+                onChange={(event) =>
+                  setOwnerDrafts((current) => ({ ...current, [organisation.id]: event.target.value }))
+                }
+                placeholder="name@company.com"
+                aria-label={`Make somebody Org admin of ${organisation.name}`}
+              />
+              <input
+                className="input"
+                style={{ width: 150, height: 28, fontSize: 12 }}
+                value={ownerNameDrafts[organisation.id] ?? ''}
+                onChange={(event) =>
+                  setOwnerNameDrafts((current) => ({
+                    ...current,
+                    [organisation.id]: event.target.value,
+                  }))
+                }
+                placeholder="Their name"
+                aria-label={`Name for the new Org admin of ${organisation.name}`}
               />
               <button type="submit" className="btn btn-secondary" disabled={busy}>
                 Assign
@@ -574,7 +784,7 @@ Any link sent to them before this stops ` +
                 </div>
 
                 {/*
-                  Administrators. A project may have several and a person may hold several
+                  Admins. A project may have several and a person may hold several
                   projects, so this is a list rather than one owner field. A project with
                   none says so plainly — nobody can configure it until someone is assigned.
                 */}
@@ -591,7 +801,7 @@ Any link sent to them before this stops ` +
                     className="kicker"
                     style={{ fontSize: 11, width: 200, flex: 'none', letterSpacing: '.09em' }}
                   >
-                    Administrators
+                    Admins
                   </span>
 
                   {project.admins.length === 0 ? (
@@ -650,7 +860,7 @@ Any link sent to them before this stops ` +
                         </>
                       ) : null}
                       {admin.org_wide ? (
-                        <span style={{ color: 'var(--color-neutral-600)' }}>· org-wide</span>
+                        <span style={{ color: 'var(--color-neutral-600)' }}>· all projects</span>
                       ) : (
                         <button
                           type="button"
@@ -699,7 +909,7 @@ Any link sent to them before this stops ` +
                         }))
                       }
                       placeholder="name@company.com"
-                      aria-label={`Assign an administrator to ${project.key}`}
+                      aria-label={`Assign an Admin to ${project.key}`}
                     />
                     <input
                       className="input"
@@ -712,7 +922,7 @@ Any link sent to them before this stops ` +
                         }))
                       }
                       placeholder="Their name"
-                      aria-label={`Name for the new administrator of ${project.key}`}
+                      aria-label={`Name for the new Admin of ${project.key}`}
                     />
                     <button type="submit" className="btn btn-secondary" disabled={busy}>
                       Assign
@@ -755,7 +965,7 @@ Any link sent to them before this stops ` +
                 Add project
               </button>
               <span style={{ fontSize: 12, color: 'var(--color-neutral-600)', textWrap: 'pretty' }}>
-                Starts empty. Its administrator defines the columns and stages.
+                Starts empty. Its Admin defines the columns and stages.
               </span>
             </form>
           </div>
@@ -771,7 +981,7 @@ Any link sent to them before this stops ` +
             ) : (
               // An organisation nobody can administer is a support call waiting to happen.
               <span style={{ color: 'var(--color-text)' }}>
-                No administrator — nobody can manage this organisation.
+                No Admin — nobody can manage this organisation.
               </span>
             )}
           </div>
@@ -822,7 +1032,7 @@ Any link sent to them before this stops ` +
         }}
       >
         <strong style={{ fontWeight: 500 }}>This screen never touches project data.</strong> It
-        creates organisations, invites their first administrators and adds empty projects.
+        creates organisations, invites their first Admins and adds empty projects.
         Modules, deliverables, tickets and audit belong to the organisation that owns them —
         being able to create a thing is not a reason to be able to read inside it.
       </div>

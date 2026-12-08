@@ -15,9 +15,11 @@ Ports: **API 6011**, **web app 6010**. JAR: `mtms-api-1.0.0-SNAPSHOT.jar`.
 
 ## Right now — shipping the 7 Dec release
 
-**Not deployed yet.** Built from `addn` at `15af373`. Both halves changed, and **there are six
-migrations, V5 → V10**: production was at V4 in the 2 Dec dump. V10 deletes data, so this deploy
-starts with a backup and cannot be undone by putting the old files back.
+**Not deployed yet.** The web app was built from `addn` at `7c1ee55`, and the jar from the commit
+after it, which adds V14. Both halves changed, and **there are ten migrations, V5 → V14**:
+production was at V4 in the 2 Dec dump. V10 deletes data and V11 moves
+every password into a new `accounts` table, so this deploy starts with a backup and cannot be
+undone by putting the old files back.
 
 What is in it (PLAN.md has the detail):
 
@@ -30,27 +32,54 @@ What is in it (PLAN.md has the detail):
 - **New navigation**: Overview, tabs on the sub-module and Configure screens, and an Admin menu.
 - **V10 clean-up**: drops the old `defects` table, the typed-in `sub_modules.owner` and the
   "owners" list on Configure.
+- **V11 one account per email**: an account holds the email, name and password, and may be in
+  several organisations, with a switcher. Names are unique and are not email addresses.
+- **V12 Org admin**: a new role for the company owner, set once for the whole organisation. It
+  works in every project with every permission except editing roles. Admin roles also gain
+  `org.monitor` and `org.request`.
+- **Organisation screen**: every project and every person at a glance, for an Org admin, an
+  Admin of all projects, or the super admin.
+- **V13 requests**: the Org admin asks a project's admins to release somebody, give somebody
+  work, or sends them a note. A request is tracked and has replies, and it changes nothing by itself.
+- **Wording**, links from names to the person's page, name · email in every person picker, and
+  the invitation page asking a new person for their name.
+- **V14 refills the emptied roles**: *Release mgr*, *DevOps* and *QA* were emptied on the Access
+  screen on 21 Sept, so Sanjay, Ritu, Muskan and Narayana could do nothing. They get the standard
+  permissions back. Only a standard role that still holds nothing is touched. *Developer*, which
+  could create projects but not tick a deliverable, goes back to View project and Update
+  deliverables.
 
 The artefacts built for it:
 
 | | Bytes | md5 |
 |---|---|---|
-| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,814,070 | `553fc3d9470058e691d69a680c9c929d` |
-| `mtms-frontend.tar.gz` | 4,751,798 | `b6b1c14a4e37b0200ed153697d0bb6bd` |
-| `.next/BUILD_ID` | | `9Vri9AEEzz1ikMohAKzY3` |
+| `mtms-api-1.0.0-SNAPSHOT.jar` | 80,906,734 | `eb170370cc1c4119992f8f9aaee11433` |
+| `mtms-frontend.tar.gz` | 4,779,568 | `3fa10d107f2848cbdeef17c567beb165` |
+| `.next/BUILD_ID` | | `txQ1wcLynvilmByFA3Cm2` |
 
-Tested before packaging: backend 313 tests (MySQL ones included), frontend 74, and
-`e2e-roles.js` 665/665 against a running service. The 2 Dec dump upgrades V4 → V10 cleanly.
+Both were built the way `scripts/release.sh package` builds them. The web app was built with
+`API_PROXY_TARGET=http://localhost:6011` and an empty `NEXT_PUBLIC_API_BASE_URL`. The jar was
+packaged with its tests run: 348 passed, MySQL ones included.
+
+Tested on `7c1ee55`:
+
+- backend 348 tests, MySQL ones included, and frontend 74
+- against a running service: `e2e-roles.js` 704/704 twice, `e2e-access.js` 69/69,
+  `e2e-shape.js` 0 missing, and the cross-organisation run 25/25
+- the 2 Dec dump upgrades V4 → V14 cleanly, and its Release mgr, DevOps, QA and Developer roles
+  then hold 11, 3, 3 and 2 permissions
 
 ### 1. Back up first [server]
 
 V10 permanently removes the 3 original defect rows (their copies as tickets stay), every typed-in
-owner name (18 in the 2 Dec dump) and the "owners" list. The backup is the only way back.
+owner name (18 in the 2 Dec dump) and the "owners" list. V11 moves passwords out of `users` and
+drops the old columns. The backup is the only way back.
 
 ```bash
-mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-v10-$(date +%F).sql
-ls -la ~/mtms-before-v10-*.sql                     # not empty
+mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-v14-$(date +%F).sql
+ls -la ~/mtms-before-v14-*.sql                     # not empty
 mysql -u mtms -p mtms -e "SELECT MAX(version) FROM flyway_schema_history WHERE success;"   # expect 4
+mysql -u mtms -p mtms -e "SELECT COUNT(DISTINCT LOWER(TRIM(email))) FROM users;"            # note it: 14 on 2 Dec
 ```
 
 Keep the files that are running now:
@@ -91,21 +120,24 @@ cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
 pm2 restart mtms-api mtms-web --update-env && pm2 save
 ```
 
-The first start runs the six migrations. On the dump they took about a second, so allow
+The first start runs the ten migrations. On the dump they took a few seconds, so allow
 30 seconds before deciding it is stuck, and watch `pm2 logs mtms-api --lines 80 --nostream`
-for `now at version v10`.
+for `now at version v14`.
 
 ### 5. Check it is the new build [server]
 
 ```bash
 curl -s -o /dev/null -w 'api %{http_code}\n' http://localhost:$API_PORT/actuator/health   # 200
 curl -s -o /dev/null -w 'web %{http_code}\n' http://localhost:$WEB_PORT/login             # 200
-mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHERE version >= 5;"   # 5..10, all 1
+mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHERE version >= 5;"   # 5..14, all 1
 mysql -u mtms -p mtms -e "SHOW TABLES LIKE 'defects';"                                    # empty
-cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                 # 9Vri9AEEzz1ikMohAKzY3
+mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM accounts;"                                 # the number noted in step 1
+mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM roles WHERE \`key\` = 'orgadmin';"          # 1 per organisation
+mysql -u mtms -p mtms -e "SELECT \`key\`, JSON_LENGTH(permissions) FROM roles ORDER BY 1;"   # release 11, devops 3, qa 3, dev 2
+cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                 # txQ1wcLynvilmByFA3Cm2
 ```
 
-V5–V10 recorded as successful, with the API healthy, is the proof that the new jar is running:
+V5–V14 recorded as successful, with the API healthy, is the proof that the new jar is running:
 only the new jar carries those migrations. Do not use a 401-versus-404 check here. Security
 answers 401 to every unauthenticated path, including routes that do not exist.
 
@@ -114,27 +146,39 @@ answers 401 to every unauthenticated path, including routes that do not exist.
 Sign in as an admin, then as someone who is not one: a developer or QA account. Everything here
 has so far been tested by scripts only.
 
+- **Everyone can still sign in** with their old password. V11 moved passwords; it did not change
+  them.
 - **Overview** opens and shows the delivery figures.
 - **Configure → Team & assignments**: assign someone to a module, and check it shows on that
-  person's **My work**.
+  person's **My work**. The person picker shows name · email.
 - **My work**: log time for today against a sub-activity.
 - **Tickets**: the old defects are there as type *Defect*. Raise one, move it a stage, comment.
 - **Matrix**: tick a deliverable that a process stage follows, and check the **Pipeline** card
   moves.
 - **Configure → Workflow**: process stages are listed. Their column links are empty until an
   admin sets them, because no migration sets any.
+- **Access**: anyone whose name is an email has a "needs a name" tag; give them a name. Make the
+  company owner an **Org admin** from the "All projects" column.
+- **Organisation** (top nav, for the Admin and the Org admin): the Projects, People and Person
+  tabs show figures. Send a test **Request** to a project, and check that project's admin sees a
+  count on the **Admin** menu and can accept it, reply, and mark it done.
+- **Invite** somebody new: the link asks for their name as well as a password.
+- **Sanjay, Ritu, Muskan and Narayana** can now work: tick a deliverable as one of them.
+
+One role is left as it was: *engg*, a hidden custom role with no permissions that nobody holds.
+*Developer* no longer has Create projects; nobody held it.
 
 ### If it has to be undone
 
-Putting the old files back is **not enough**. The old jar reads and writes `sub_modules.owner`,
-which V10 dropped, so it would start and then fail on the first screen that shows a sub-module.
-Restore the backup into an empty schema, so that no V5–V10 tables are left behind to break the
-next deploy, and put the old files back with it:
+Putting the old files back is **not enough**. The old jar reads `users.password_hash`, which V11
+moved, and `sub_modules.owner`, which V10 dropped, so nobody could sign in. Restore the backup
+into an empty schema, so that no V5–V14 tables are left behind to break the next deploy, and put
+the old files back with it:
 
 ```bash
 pm2 stop mtms-api mtms-web
 mysql -u mtms -p -e "DROP DATABASE mtms; CREATE DATABASE mtms CHARACTER SET utf8mb4;"
-mysql -u mtms -p mtms < ~/mtms-before-v10-YYYY-MM-DD.sql
+mysql -u mtms -p mtms < ~/mtms-before-v14-YYYY-MM-DD.sql
 cp $API_DIR/mtms-api.previous.jar $API_DIR/$JAR
 cp $WEB_DIR/mtms-frontend.previous.tar.gz $WEB_DIR/$WEB
 cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB

@@ -13,6 +13,8 @@ import {
   type PermissionKey,
 } from '@/lib/shared/permissions';
 import type { Snapshot } from '@/lib/shared/views';
+import { personLabel } from '@/lib/shared/views';
+import { PersonName } from '@/components/PersonName';
 
 /**
  * Access — the whole model in one screen: who sits where, who is invited, and exactly
@@ -26,21 +28,26 @@ const HIERARCHY = [
   {
     level: 'Platform',
     who: 'Super admin',
-    can: 'Creates organisations and onboards their first admin. Never touches project data.',
+    can: 'Creates organisations and names their first Admin. Can open any organisation to look; changes no project work.',
   },
   {
     level: 'Organisation',
-    who: 'Admin',
-    can: 'Owns one or more projects, onboards sub-admins, defines roles and their permissions.',
+    who: 'Org admin',
+    can: 'The company owner, set once for the whole organisation. Works in every project, sees every project and person, sends requests to project admins. Cannot edit roles.',
   },
   {
-    level: 'Delegated',
-    who: 'Sub-admin',
-    can: 'Same powers as the admin, or a narrower set — the admin decides per role.',
+    level: 'All projects or one',
+    who: 'Admin',
+    can: 'Everything, including defining roles and their permissions. Given on one project, or on all projects.',
   },
   {
     level: 'Project',
-    who: 'Custom roles',
+    who: 'Sub-admin',
+    can: 'Runs a project for the Admin: everything except creating projects and editing roles.',
+  },
+  {
+    level: 'Project',
+    who: 'Other roles',
     can: 'Any mix of permissions: who may create sub-modules, update deliverables, sign off FNI, move or assign tickets.',
   },
 ];
@@ -233,7 +240,7 @@ export default function AccessPage() {
   async function revokeOrgWide(who: string, membershipId: string) {
     if (
       !window.confirm(
-        `Take away ${who}'s organisation-wide access?\n\nAny access they hold on individual projects is kept — this removes only the role that applies to every project. They stay in ${org.name}.`,
+        `Take away ${who}'s access to all projects?\n\nAny access they hold on individual projects is kept — this removes only the role that applies to every project. They stay in ${org.name}.`,
       )
     ) {
       return;
@@ -306,7 +313,7 @@ export default function AccessPage() {
     <div className="page">
       <PageTitle
         title="Access"
-        lede="Super admin onboards an admin. An admin owns projects and can onboard sub-admins, and either can define new roles with any mix of permissions."
+        lede="Who can open which project, and with what role. The super admin names an organisation's first Admin; an Org admin runs the whole organisation; an Admin defines roles with any mix of permissions."
       />
 
       <div
@@ -315,7 +322,7 @@ export default function AccessPage() {
       >
         {HIERARCHY.map((entry) => (
           <div
-            key={entry.level}
+            key={entry.who}
             style={{
               flex: '1 1 200px',
               padding: 'var(--space-4)',
@@ -388,8 +395,9 @@ export default function AccessPage() {
             style={{ width: 170 }}
             value={displayName}
             onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="Display name"
-            aria-label="Display name"
+            placeholder="Their name"
+            aria-label="Their name"
+            title="Their name, not their email. If the email already has an account, the name and password it has are kept."
           />
           <select
             className="input"
@@ -412,7 +420,7 @@ export default function AccessPage() {
             aria-label="Scope"
           >
             <option value="org" disabled={!canManageOrg}>
-              {org.name} — all projects{canManageOrg ? '' : ' (needs organisation admin)'}
+              {org.name} — all projects{canManageOrg ? '' : ' (needs an Org admin or Admin)'}
             </option>
             {projects.map((project) => (
               <option key={project.id} value={project.id}>
@@ -601,8 +609,8 @@ export default function AccessPage() {
 
       <SectionHeading first>Members of {snapshot.project.key}</SectionHeading>
       <div style={{ marginBottom: 'var(--space-3)', fontSize: 12, color: 'var(--color-neutral-700)', textWrap: 'pretty' }}>
-        Who can open this project. Organisation-wide access applies to every project, so it is
-        listed here and changed in the organisation table below. Nobody can give out a role
+        Who can open this project. Access to all projects counts here too, so it is listed here
+        and changed in the {org.name} table below. Nobody can give out a role
         holding more than they do themselves, and nobody can change their own access.
       </div>
 
@@ -620,7 +628,9 @@ export default function AccessPage() {
           <tbody>
             {members.map((member) => (
               <tr key={member.membership_id}>
-                <td style={{ whiteSpace: 'nowrap' }}>{member.display_name}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <PersonName userId={member.user_id}>{member.display_name}</PersonName>
+                </td>
                 <td className="mono" style={{ fontSize: 12 }}>
                   {member.email}
                 </td>
@@ -747,7 +757,7 @@ export default function AccessPage() {
           <option value="">Someone already in {org.name}…</option>
           {addable.map((user) => (
             <option key={user.id} value={user.id}>
-              {user.display_name} — {user.email}
+              {personLabel(user.display_name, user.email)}
             </option>
           ))}
         </select>
@@ -796,8 +806,8 @@ export default function AccessPage() {
         <strong>This is not the table above.</strong> Removing somebody from{' '}
         {snapshot.project.key} takes them off that project and leaves the account alone; removing
         them here ends every membership they hold and they can no longer sign in. The first is a
-        project administrator&rsquo;s job and the second is an organisation
-        administrator&rsquo;s, which is why they need different permissions.
+        project admin&rsquo;s job and the second is for an Org admin or an Admin of all
+        projects, which is why they need different permissions.
       </div>
 
       {canManageOrg ? (
@@ -816,13 +826,13 @@ export default function AccessPage() {
             asked for per row. A prompt per click would be four dialogs to put four people on
             the same footing, and the answer is the same every time.
           */}
-          Grant organisation-wide access as
+          Grant access to all projects as
           <select
             className="input"
             style={{ width: 150, padding: '2px 6px', fontSize: 12 }}
             value={orgGrantRoleId}
             onChange={(event) => setOrgGrantRoleId(event.target.value)}
-            aria-label="Role for a new organisation-wide grant"
+            aria-label="Role for a new grant on all projects"
           >
             {liveRoles.map((role) => (
               <option key={role.id} value={role.id}>
@@ -839,7 +849,7 @@ export default function AccessPage() {
             <tr>
               <th>Name</th>
               <th>Email</th>
-              <th>Across the organisation</th>
+              <th>All projects</th>
               <th>Projects</th>
               <th>State</th>
               {canManageOrg ? <th>Password</th> : null}
@@ -860,7 +870,16 @@ export default function AccessPage() {
               return (
                 <tr key={user.id} style={removed ? { opacity: 0.55 } : undefined}>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {user.display_name}
+                    <PersonName userId={user.id}>{user.display_name}</PersonName>
+                    {user.display_name.includes('@') ? (
+                      <span
+                        className="tag"
+                        style={{ marginLeft: 6, fontSize: 10 }}
+                        title="This name is an email address. Give them their real name: names are shown everywhere, and a person is found by email."
+                      >
+                        needs a name
+                      </span>
+                    ) : null}
                     {user.super_admin ? (
                       <span
                         className="tag"
@@ -922,7 +941,7 @@ export default function AccessPage() {
                                   ? outrankedReason
                                   : `${user.display_name} has this role on every project`
                           }
-                          aria-label={`Organisation-wide role for ${user.display_name}`}
+                          aria-label={`Role on all projects for ${user.display_name}`}
                           onChange={(event) => {
                             // Same reason as the project member select above: captured
                             // synchronously so the deferred `apply` callback sends the role
@@ -972,7 +991,7 @@ export default function AccessPage() {
                         }
                         onClick={() => void grantOrgWide(user.id, user.display_name)}
                       >
-                        Grant org-wide
+                        Grant on all projects
                       </button>
                     ) : (
                       <span style={{ fontSize: 12, color: 'var(--color-neutral-600)' }}>
@@ -1073,8 +1092,8 @@ export default function AccessPage() {
             textWrap: 'pretty',
           }}
         >
-          {organisationDeniedReason('admin.users.manage')} — an organisation administrator or a super admin
-          changes who belongs to {org.name}.
+          {organisationDeniedReason('admin.users.manage')}. An Org admin, an Admin of all projects or the
+          super admin changes who belongs to {org.name}.
         </div>
       ) : null}
     </div>

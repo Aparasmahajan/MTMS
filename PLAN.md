@@ -1,6 +1,6 @@
 # MTMS — project-management additions: plan
 
-Status: **Phases 0–4 done and pushed to `addn` (last commit c157e5b, 4 Dec 2026).** Legacy clean-up (V10) done 7 Dec 2026, not committed.
+Status: **Phases 0–4 done and pushed to `addn` (last commit c157e5b, 4 Dec 2026).** Legacy clean-up (V10) done 7 Dec 2026 (15af373). **Phase 5 (oversight) planned 7 Dec; 5a (accounts) pushed b7cd2e2; 5b (Org admin) built 7 Dec, not committed.**
 
 ## Where the work happens
 
@@ -323,7 +323,7 @@ As built (frontend only, no migration):
   per-environment) and shows it; the server refuses over-long keys, labels and names with 422.
 - Tests: frontend 74, backend 313, e2e 667/667; every screen and tab renders on the real dump.
 
-## Clean-up — V10 — DONE (uncommitted)
+## Clean-up — V10 — DONE (15af373)
 
 Done on 7 Dec 2026, earlier than the "one release later" first planned, at the user's request.
 - V10 drops the `defects` table, `threads.legacy_defect_id`, `sub_modules.owner`, and the "owners"
@@ -337,6 +337,318 @@ Done on 7 Dec 2026, earlier than the "one release later" first planned, at the u
 - `e2e-sweep.js` and `e2e-shape.js` no longer use defects or the owner field (they had been stale
   since Phase 3). The sweep still needs production-like data (a QA role, its own login).
 - Tests: backend 313, frontend 74, e2e-roles 665/665, e2e-shape 0 missing.
+
+## Phase 5 — Oversight: super admin, org admin, people — PLANNED
+
+Asked for on 7 Dec 2026. Not started.
+
+### What was asked, as read
+
+Three admin levels, from the top:
+
+| Level | Who | Sees | Can do |
+|---|---|---|---|
+| **Super admin** | the platform | everything, in every organisation | everything |
+| **Org admin** (new) | the company owner | every project and every person in the organisation, and every request | comments and requests to project admins; inside a project, whatever role they are given there |
+| **Project admin** | today's Admin of a project | their project | run it, as now |
+
+"Organisation" means the company (today's tenant). Where a screen says "organisation" but
+means a project, it is reworded. A person is found by **email**, and one email has one name
+everywhere: **one email is one person across every organisation**, with one name and one login.
+
+### Decisions taken (7 Dec)
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Same email in two organisations | **One person**: one account, one name, one password, and access to several organisations. |
+| 2 | Who can make an Org admin | The super admin, and anyone who is Admin over the whole organisation. |
+| 3 | What an Org admin can do | Watch everything and send requests, **and** invite people and give out project roles. |
+| 4 | Org admin's comments to project admins | Tracked requests, with status and replies. |
+| 5 | An "overloaded" flag on people | **Dropped.** The People screen shows the facts (assignments, due dates, hours, leave) and the Org admin judges. The "not on anything" filter stays. |
+
+Projects that belong to no company go into an organisation of their own (e.g. "Singles").
+Projects always belong to an organisation.
+
+### Where things stand (checked on the 2 Dec dump)
+
+- A person is a `users` row per organisation. `(tenant_id, email)` is already unique: 14 people,
+  14 emails, 1 organisation, 5 projects, 1 super admin.
+- **4 of the 14 people have their email as their name**, from onboarding before "Their name"
+  existed (Sept).
+- Names on records are text copies taken at the time: `audit_entries.who`, `cells.changed_by`,
+  `fni_closed_by`, `done_by`, `by_name`, `promoted_by` and others. Today they all still match a
+  person, but renaming someone leaves the old name on everything they did.
+- Organisation-wide access already exists (a `memberships` row with no project). 2 in
+  production. An organisation-wide **Admin** is a full admin on every project. Per-project rows
+  add to it; the union is already how permissions are worked out.
+- The super admin console shows **counts only, by design**: "a platform operator provisions
+  organisations, they do not work inside them" (`PlatformView`). This phase reverses that
+  decision on purpose, because the super admin is to see everything.
+
+### 5a. People: one account per email, across organisations — DONE (b7cd2e2)
+
+Today a person is one `users` row **per organisation**: the same email in two organisations is
+two accounts, with two passwords and possibly two names. That changes:
+
+- **An account is global**: email (unique, case-insensitive), name, password, super-admin flag.
+  The organisation moves off the account onto an **organisation membership** row (account,
+  organisation, status, joined), so someone can be active in one organisation and deactivated in
+  another. Project and organisation-wide role rows stay as they are, keyed per organisation.
+- **Signing in** is by email and password once. Someone in one organisation lands in it, as
+  today. Someone in several picks one, and the header gets an **organisation switcher** beside
+  the project switcher. The session, and every access check, carries the chosen organisation,
+  as it carries the project today.
+- **Inviting an email that already has an account** adds that person to the organisation. No
+  second account is made, and their name and password are kept. The invite form says so ("already
+  has an account; their name is …").
+- A suspended organisation shuts its members out of **that** organisation only.
+- Migration (V11): production has 1 organisation and 14 unique emails, so every account maps
+  one-to-one. The migration refuses to run if two rows share an email, rather than merging them
+  silently.
+- Emails are trimmed and lower-cased on every way in (invite, console, profile, sign-in).
+- A name is required and may not be an email. The 4 people named by their email are flagged on
+  the People screen ("set a name") until fixed. Accepting an invitation asks for the name.
+- **Names are unique across accounts** (case-insensitive), so a name always means one person.
+  The dump has no clashes.
+- **Renaming someone renames them everywhere.** In the same transaction, every stored copy of
+  the old name, in every organisation they belong to, is rewritten: audit, cells, step records, tickets,
+  promotions, process progress and the rest. This is safe because names are unique. It is
+  cheaper than adding a user id to every table, and it fixes old records too.
+- Every person picker shows **name · email**, so two people can never be confused.
+
+**As built (7 Dec), and where it differs from the above:**
+
+- V11 adds `accounts` (email, name, password, super-admin flag, last sign-in, last organisation).
+  `users` stays as the person's **seat** in one organisation (status, invitation) and gains
+  `account_id`. Every foreign key to a user is unchanged. `users.email`/`display_name` remain as
+  copies, kept in step on every write. No separate membership table was needed.
+- Two rows with one email are **merged**, not refused: the row that signed in last gives the name
+  and password. Production has none, as checked on the 2 Dec dump (14 users → 14 accounts, every
+  email, name, password and super flag unchanged).
+- Signing in lands in the organisation used last. The project switcher lists "Other
+  organisations". `POST /auth/switch-organisation` issues a new session there.
+  `GET /auth/organisations` lists them. Neither needs a project, so someone whose current
+  organisation has nothing to open is offered the others on the sign-in screen rather than being stuck.
+- Joining a second organisation: the invitation page asks for the **existing** password and
+  never replaces it.
+- An admin may not reset the password of, or rename, someone who is also in another organisation.
+  Only the person or a super admin can. Otherwise one organisation's admin could take over an
+  account used in another.
+- Forgotten password sends one link per account, not one per organisation.
+- Names: trimmed, at most 120 characters, no '@', unique across accounts. A rename rewrites the
+  stored name in every organisation the person is in (audit, cells, sign-offs, drift, leave,
+  process, tickets, settings). `domain_events` and `platform_audit` are left as history.
+- People named by their email show a "needs a name" tag on Access. **Not done yet:** asking for the
+  name on acceptance, and name · email in every person picker. These moved to 5c.
+- Tests: 325 backend (MySQL), 74 frontend, e2e roles 665/665, shape 0 missing, access 69/69, and a
+  live cross-organisation run 25/25. That run covered joining with the existing password, a
+  clashing name, an email as a name, switching, landing on the last organisation, and getting out
+  of an organisation with no projects.
+
+### 5b. The Org admin role, and what the super admin sees — DONE (209712e, a41c36a)
+
+- Two new permission keys:
+  - `org.monitor`: the oversight screens (all projects, all people, all requests).
+  - `org.request`: raise requests to project admins.
+- A new seeded role, **Org admin**, granted **organisation-wide**, with:
+  - `project.view`, `org.monitor`, `org.request`, `admin.audit.view`
+  - `admin.users.manage` and `project.members.manage`: invite people, and give or take away
+    their project roles
+  
+  It cannot change the work itself (configuration, deliverables, sub-modules, tickets) or edit
+  role definitions. A per-project role on top adds that role's rights in that project only
+  ("works as that role").
+- Who can make someone an Org admin: the super admin (console, beside today's organisation
+  admins) and an organisation-wide Admin (Access screen).
+- **Super admin**: holds `org.monitor` and `org.request` in every organisation. From the console,
+  "Open" on an organisation goes to its oversight screens, and from there into any project. In
+  another organisation's projects this is read-only; in their own, nothing changes. Every
+  opening of another organisation is written to the platform log.
+- The seeded roles in every existing organisation get the new keys where they belong. Admin
+  gets both, because it already has every key.
+
+**As built (7 Dec), and where it differs from the above:**
+
+- V12 adds `org.monitor` and `org.request` to every organisation's Admin role and creates
+  the Org admin role (`orgadmin`). Sub-admin does not get them: oversight belongs to the owner.
+  `deploy/bootstrap.sql` seeds the same.
+- **Org admin = everything except editing role definitions** (changed 7 Dec at the user's
+  request; first built as watch-only). It is set **once, organisation-wide**, and covers every
+  project, including ones created later: work, configuration, creating projects, people,
+  oversight and requests. They can also give any role on a project, including a project's Admin
+  role, whose only extra key (editing roles) counts organisation-wide only.
+- Making, changing or removing an Org admin needs an organisation-wide Admin (or the super
+  admin), so one Org admin cannot appoint another.
+- The console lists **Org admins** on their own row under each organisation, with add and remove.
+  They are not counted as administrators (that list is now roles with `admin.users.manage`,
+  minus Org-admin-shaped ones).
+- **Super admin:** holds view, audit, `org.monitor` and `org.request` in every organisation.
+  "Open" on the console seats their account in that organisation with **no role**, writes
+  `organisation.opened` to the platform log, and switches the session there. They see every
+  project, and changing work needs a role, as for anyone. Their existing repair powers (roles,
+  people, admins) are unchanged. Signing in afterwards lands where they were last, as for
+  everybody.
+- Tests: backend 337 (MySQL), including `OrgAdminTest` (11). Frontend 74. e2e-roles 682/682
+  (new Org admin and super-admin sections, repeatable on one database), access 69/69, shape 0
+  missing, cross-organisation 25/25. V12 applied to a copy of the 2 Dec dump.
+- Noticed on the 2 Dec dump: in production, the roles Release mgr, DevOps, QA and `engg`
+  hold **no permissions at all**. That is unrelated to this change, but anyone on them can see
+  nothing. Worth a look before the deploy.
+
+### 5c. Oversight screens — DONE (ddf58e5)
+
+A new **Organisation** item in the top nav, shown with `org.monitor`. Tabs use `?tab=`, like
+Configure and the sub-module screen. The screens are built from the existing parts (`PageTitle`,
+`SectionHeading`, `Chip`, `StatusMarker`, `Bar`) and laid out like Overview and Schedule, so
+they look like the rest of the app.
+
+- **Projects**: one row per project:
+  - readiness, sub-modules per process stage and how many are late
+  - open and overdue tickets, overdue assignments
+  - number of people on it, last activity
+  
+  Clicking a row opens that project's Overview.
+- **People**: one row per person, by email:
+  - name, email, and each project they are on with their role there
+  - active assignments, due this week, overdue
+  - hours logged this week and last week
+  - on leave today or soon
+  
+  Filters: *not on anything* (free to take work), *by project*, *on leave*. No "overloaded" label:
+  the figures are shown and the Org admin judges.
+- **Person**: their assignments across every project on one timeline (the Schedule bars),
+  recent work log, leave, and the requests about them. Reached from People or from any name.
+- **Requests**: see 5d.
+
+The super admin console gets the same figures per organisation (projects, people, open
+requests), with "Open" going to the screens above.
+
+**As built (7 Dec):**
+
+- `GET /api/v1/organisation/oversight?today=` (`OversightService`), for `org.monitor` held
+  organisation-wide or the super admin. Each project is read through `SnapshotService` as the
+  reader sees it, so the figures equal that project's Overview, Pipeline and Schedule. The stage
+  a sub-module is at uses the same rule as the Pipeline screen. `today` comes from the browser.
+- **Organisation** in the top nav, with tabs Projects, People and Person (`?tab=`, `?person=`).
+  - Projects shows readiness, sub-modules per process stage, late, open and overdue tickets,
+    overdue work, people and last change. Clicking a row opens that project.
+  - People shows projects and roles, open, due this week, overdue, hours this and last week, and
+    leave. Filters: not on anything, on leave, by project, by name or email.
+  - Person shows open assignments across projects on one date line with today marked, leave for
+    the next two weeks, and the recent work log.
+- The console's **Open** now lands on the Organisation screen.
+- Tests: `OversightServiceTest` (4), backend 340 on MySQL, e2e-roles 685/685 (oversight checks for
+  the Org admin, the super admin and a refused developer), access 69/69, shape 0 missing,
+  cross-organisation 25/25, and the production build passes.
+- **Leftovers, done 7 Dec after 5e:**
+  - Names link to the person's page on the Organisation screen for an Org admin or the super
+    admin, and are plain text for everyone else. This covers the Access tables, the Schedule
+    rows, a sub-module's team chips and the Assignments grid.
+  - Every person picker shows "name · email": tickets, teams, assignments, leave, Access and the
+    Schedule filter.
+  - An invitation link is checked first (`POST /api/v1/auth/invitation`), which tells the page
+    whether it is a new account, an existing account joining, or a reset. A new person confirms
+    or changes their name when they accept; a name that is taken or contains an email is
+    refused, and the link still works. An existing account keeps its name.
+  - Tests: backend 348 on MySQL, e2e-roles 704/704 twice, access 69/69, shape 0 missing,
+    cross-organisation 25/25, and the build passes. (Open requests in the console came with
+    5d.)
+
+### 5d. Requests: comments from the Org admin to project admins — DONE (33f569d)
+
+- A request belongs to a project and names a **kind**:
+  - *Release*: free this person from the project.
+  - *Assign*: give this person work here.
+  - *Note*: a plain comment to the project's admins.
+  
+  Release and Assign name a person, by email. Every request carries a note and an optional
+  date.
+- Status: **open → accepted / declined → done**. Each change is stamped with who and when. There
+  is a reply thread on every request.
+- **Who gets it**: everyone who can manage people on that project (`assignment.manage` or
+  `project.members.manage`). They are notified (new notification kind `request`), and the raiser
+  is notified of replies and status changes.
+- **Where it shows**:
+  - the Org admin's Requests tab, across all projects
+  - a Requests tab in the project's Admin menu, with a count badge
+  - the person's page
+- Accepting a *Release* request does not take anyone off anything by itself. The project admin
+  ends the person's assignments, as they would today, and marks the request done. A request is a
+  conversation, not a hidden switch.
+- Migration: `resource_requests` and `resource_request_comments`, plus the new notification
+  kind.
+
+**As built (7 Dec):**
+
+- V13: `resource_requests` and `resource_request_comments`. Names on them follow a rename like
+  every other recorded name.
+- `RequestUseCases` and `/api/v1/requests`:
+  - `GET` lists the open project's requests; `?scope=organisation` lists every one.
+  - `POST` sends one. It needs `org.request` held organisation-wide, or the super admin.
+  - `PATCH /{id}/status` and `POST /{id}/comments` answer and reply.
+  - Statuses only move open → accepted or declined, then accepted → done. Each move records who
+    and when.
+  - Somebody who cannot see a request is told it does not exist.
+- **Who is notified:** whoever manages people on that project through a role there. Org admins
+  and Admins hear only when the project has no such person, so they are not told about every
+  request in the organisation. The sender hears of each status change and reply.
+- **Screens:**
+  - The Organisation screen has a **Requests** tab with a send form and the list. The person
+    picker shows name · email.
+  - The Person tab lists requests about that person, with a "Send a request about…" button.
+  - The Admin menu has **Requests** for people managers, with a count of open requests on the
+    menu and the entry.
+  - The console shows open requests per organisation.
+- **Tests:**
+  - `RequestsTest` (7).
+  - Backend: 347 on MySQL.
+  - e2e-roles: 702/702 twice, with 17 request checks.
+  - access 69/69, shape 0 missing, cross-organisation 25/25.
+  - The production dump copy upgrades to V13.
+  - The production build passes.
+
+### 5e. Wording — DONE
+
+- One meaning per word on every screen: **Organisation** is the company, **Project** is a
+  project.
+- Every screen that says "organisation" but means a project is reworded. There are about 8 files
+  with organisation text.
+- Role names as shown: Super admin, Org admin, Admin (all projects, when granted
+  organisation-wide), and the project roles as they are.
+
+**As built (7 Dec):**
+
+- Checked every "organisation" on screen and in service messages. None of them meant a project.
+  Teams and roles do belong to the organisation, so "not in this organisation" is right there.
+- The role names are now used everywhere. "Organisation administrator" was ambiguous next to
+  "Org admin", so it now reads "an Org admin, an Admin of all projects or the super admin".
+- An organisation-wide grant reads "all projects" on screen: the "All projects" column,
+  "Grant on all projects", "Access to all projects". The console says Admin instead of
+  administrator.
+- The Access page legend lists Super admin, Org admin, Admin, Sub-admin and the other roles. The
+  Admin and Sub-admin descriptions no longer say "everything in the organisation".
+- The refusal text on the Organisation screen was garbled; it is fixed.
+- Left alone: the sign-in tagline "Organization Management System", because it is the product's
+  name, and the general "ask an administrator" hints.
+
+### Order
+
+1. **5a** (accounts, names and emails): V11. It is the largest step, because sign-in, the
+   session and access checks change. It goes first because everything after it relies on "one
+   email, one person".
+2. **5b** (role and access): migration V12, `e2e-roles.js` extended to the Org admin (sees
+   everything, changes nothing) and to the super admin in another organisation.
+3. **5c** (screens).
+4. **5d** (requests): migration V13.
+5. **5e** (wording).
+
+Each step can be deployed on its own.
+
+### Still to decide
+
+- Whether an Org admin can edit role definitions (`admin.roles.manage`). Planned: no.
+- How the account and the organisation are named once someone is in several organisations: the
+  header shows "Organisation · Project".
 
 ## How each phase is built
 

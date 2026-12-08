@@ -116,17 +116,23 @@ export function boardColumns(
 }
 
 /** The people a ticket can be assigned to: the project's members, by name. */
-export function assignable(snapshot: Pick<Snapshot, 'members' | 'users'>): { id: string; name: string }[] {
-  const seen = new Map<string, string>();
+export function assignable(
+  snapshot: Pick<Snapshot, 'members' | 'users'>,
+): { id: string; name: string; email: string }[] {
+  const seen = new Map<string, { name: string; email: string }>();
   for (const member of snapshot.members ?? []) {
-    if (member.status === 'active') seen.set(member.user_id, member.display_name);
+    if (member.status === 'active') {
+      seen.set(member.user_id, { name: member.display_name, email: member.email ?? '' });
+    }
   }
   if (seen.size === 0) {
     for (const user of snapshot.users ?? []) {
-      if (user.status === 'active') seen.set(user.id, user.display_name);
+      if (user.status === 'active') seen.set(user.id, { name: user.display_name, email: user.email ?? '' });
     }
   }
-  return [...seen.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  return [...seen.entries()]
+    .map(([id, person]) => ({ id, ...person }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The open tickets on one sub-module, directly or through its sub-activities. */

@@ -36,11 +36,14 @@ class WireNamingTest {
     String json =
         mapper.writeValueAsString(
             new Snapshot.Me(
-                "u", "Name", "a@b.c", List.of(), List.of(), true, true, List.of("admin.users.manage")));
+                "u", "Name", "a@b.c", List.of(), List.of(), true, true, List.of("admin.users.manage"),
+                List.of(new Snapshot.Org("t", "Flow One")), 2));
 
     assertTrue(json.contains("\"is_super_admin\":true"), json);
     assertTrue(json.contains("\"can_create_projects\":true"), json);
     assertTrue(json.contains("\"organisation_permissions\":[\"admin.users.manage\"]"), json);
+    assertTrue(json.contains("\"organisations\":[{\"id\":\"t\",\"name\":\"Flow One\"}]"), json);
+    assertTrue(json.contains("\"open_requests\":2"), json);
     assertFalse(json.contains("\"super_admin\""), json);
   }
 

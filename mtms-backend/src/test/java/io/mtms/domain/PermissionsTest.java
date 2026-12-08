@@ -155,7 +155,7 @@ class PermissionsTest {
     }
 
     @Test
-    @DisplayName("sub-admin is admin minus creating projects and editing roles")
+    @DisplayName("sub-admin is admin minus creating projects, editing roles and oversight")
     void subAdminIsDelegated() {
       Permissions.SeededRole subadmin =
           Permissions.SEEDED_ROLES.stream()
@@ -166,7 +166,22 @@ class PermissionsTest {
       assertFalse(subadmin.permissions().contains(PermissionKey.PROJECT_CREATE));
       assertFalse(subadmin.permissions().contains(PermissionKey.ADMIN_ROLES_MANAGE));
       assertTrue(subadmin.permissions().contains(PermissionKey.ADMIN_USERS_MANAGE));
-      assertEquals(PermissionKey.values().length - 2, subadmin.permissions().size());
+      assertFalse(subadmin.permissions().contains(PermissionKey.ORG_MONITOR));
+      assertFalse(subadmin.permissions().contains(PermissionKey.ORG_REQUEST));
+      assertEquals(PermissionKey.values().length - 4, subadmin.permissions().size());
+    }
+
+    @Test
+    @DisplayName("Org admin holds everything except editing roles")
+    void orgAdminRunsEverything() {
+      Permissions.SeededRole orgadmin =
+          Permissions.SEEDED_ROLES.stream()
+              .filter(role -> role.key().equals("orgadmin"))
+              .findFirst()
+              .orElseThrow();
+
+      assertFalse(orgadmin.permissions().contains(PermissionKey.ADMIN_ROLES_MANAGE));
+      assertEquals(PermissionKey.values().length - 1, orgadmin.permissions().size());
     }
 
     @Test
