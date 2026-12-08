@@ -259,17 +259,19 @@ export function AllocationPanel({
                     </td>
                     <td className="mono">{freePercent}%</td>
                     <td style={{ fontSize: 12 }}>{allocationLine(person, onDay)}</td>
-                    <td style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                      {(scope === 'project' ? managesHere : mayEditAnything) ? (
-                        <button type="button" className="btn btn-secondary" onClick={() => openEditor(person)}>
-                          {scope === 'project' ? `Allocate to ${here}` : 'Set share'}
-                        </button>
-                      ) : null}
-                      {scope === 'project' && managesHere && others.length ? (
-                        <button type="button" className="btn btn-secondary" onClick={() => openAsk(person)}>
-                          Ask for more…
-                        </button>
-                      ) : null}
+                    <td>
+                      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                        {(scope === 'project' ? managesHere : mayEditAnything) ? (
+                          <button type="button" className="btn btn-secondary" onClick={() => openEditor(person)}>
+                            {scope === 'project' ? `Allocate to ${here}` : 'Set share'}
+                          </button>
+                        ) : null}
+                        {scope === 'project' && managesHere && others.length ? (
+                          <button type="button" className="btn btn-secondary" onClick={() => openAsk(person)}>
+                            Ask for more…
+                          </button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );
