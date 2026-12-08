@@ -1,6 +1,6 @@
 # MTMS — project-management additions: plan
 
-Status: **Phases 0–4 done and pushed to `addn` (last commit c157e5b, 4 Dec 2026).** Legacy clean-up (V10) done 7 Dec 2026 (15af373). **Phase 5 (oversight) planned 7 Dec; 5a (accounts) pushed b7cd2e2; 5b (Org admin) built 7 Dec, not committed.**
+Status: **Phases 0–5 done and pushed to `addn` (last code commit f0fc93a, 7 Dec 2026); release V5–V14 built, not yet deployed.** Phase 6 (team leave, planning in days, UI refresh) planned 8 Dec from the PM's review.
 
 ## Where the work happens
 
@@ -649,6 +649,214 @@ Each step can be deployed on its own.
 - Whether an Org admin can edit role definitions (`admin.roles.manage`). Planned: no.
 - How the account and the organisation are named once someone is in several organisations: the
   header shows "Organisation · Project".
+
+## Phase 6 — Team leave, planning in days, a livelier UI — PLANNED
+
+### What was asked (project manager's review, 8 Dec)
+
+> Team leaves and plan missing. Plan in calendar days or work days, that also shows interleaving
+> leaves of the team. UI: have a look at many other tools to improve it; the UI is very dull.
+
+Read as four things:
+
+1. **Team leave** — one place to see who is away, for the whole team, by day.
+2. **A plan** — a timeline of the work: what runs when and who is doing it.
+3. **Planned in days** — work is given as "5 working days" or "7 calendar days", not only as two
+   dates, and the end date moves around weekends, holidays and that person's leave.
+4. **A livelier UI** — learn from the tools people already use, and stop looking grey.
+
+### Where things stand
+
+- **Production has none of it yet.** Production is at V4. Leave, holidays, working days, the
+  work log and the Schedule screen came in Phase 2 (V6) and ship with the undeployed V5–V14
+  release. Some of this review may be about production as it is today. **Deploy first, then
+  show the PM the Schedule screen** before building more.
+- **What exists after the deploy:**
+  - Leave and holidays are recorded in Configure → Work log & leave, or by each person under
+    My work → My leave.
+  - Schedule shows one row per person per assignment over six weeks:
+    - a planned bar from `planned_start` to `due_date`
+    - an actual line
+    - log dots
+    - hatched leave days
+  - "Due in N days" counts working days.
+- **The gaps:**
+  - **Leave belongs to a project.** `leave_entries.project_id` is NOT NULL. Someone on leave
+    has to be entered once per project, and leave entered in project A is invisible to
+    project B's plan. Holidays are per project too.
+  - **No team leave view.** Leave only appears inside a row of work. Someone with no
+    assignment, or leave outside the six weeks, is never seen. There is no month grid of
+    people × days.
+  - **Plans are two dates.** There is no duration and no unit, and nothing notices when leave
+    lands inside planned work.
+  - **The Schedule is a list of rows, not a plan.** There is no module/sub-module grouping, no
+    zoom, no drag, no today line across the work, and no per-person lane.
+  - **The look.** The design tokens (`globals.css`) are monochrome on purpose: "status is
+    carried by fill, outline and glyph, never by red/amber/green", square corners, one steel
+    accent. That is the "dull".
+
+### What other tools do (the review asked for this)
+
+| Tool | What is worth taking |
+|---|---|
+| **Float**, **Resource Guru**, **Teamdeck** (resource planners) | People as rows, days as columns. Work bars and leave blocks on the same lane, so a clash shows by itself. Each person's daily load shown as hours or %. Weekends collapsible. |
+| **Jira Plans / Timeline**, **TeamGantt**, **monday Gantt** | Grouped timeline (epic → story); drag to move, drag the end to resize; today line; zoom week / month / quarter; dependencies as arrows; durations in working days that skip non-working days. |
+| **Asana** | Timeline plus Workload views of the same data; a project colour that follows the work everywhere; avatars on every task. |
+| **Linear** | Calm but not grey: a coloured status icon per state, a project colour, small radius, quick keyboard use (⌘K), crisp empty states, fast feel. |
+| **ClickUp**, **monday** | Status as coloured pills; "Everything" views across projects; colourful but busy. Take the colour and leave the noise. |
+| **BambooHR**, **Google Calendar** (team leave) | "Who's out" strip: today / this week / next week. Month calendar with leave types in colour; public holidays as full columns. |
+
+Shared lessons:
+- Colour carries meaning: status, leave type and project.
+- People are faces or initials, not text.
+- One timeline is shared by work and leave.
+- Drag to plan.
+- Durations count working days.
+
+### 6a. Leave belongs to the person — V15
+
+- `leave_entries` gains `tenant_id`, and `project_id` becomes NULLable:
+  - personal leave is org-wide (`project_id` NULL);
+  - a holiday is org-wide (`user_id` NULL, `project_id` NULL), or project-only if a project is
+    set (a client's holiday, say).
+- Working days and leave types move to an organisation default. A project may override working
+  days. `work_settings` keeps its row; its working days become an override.
+- **Migration:**
+  - copy `tenant_id` from the project;
+  - the same person with the same dates and type in several projects becomes one org-wide
+    entry;
+  - every other personal leave becomes org-wide;
+  - project holidays stay project-only. An admin can widen one to the organisation in a click.
+- **Who records:**
+  - a person records their own leave while "self leave" is on;
+  - anyone with `assignment.manage` in any project the person works on records it for them;
+  - Org admins record anyone's.
+- **Seen by:** everyone in the organisation sees dates and type. The note is shown only to the
+  person and to managers, as now.
+- **Read by:** every working-day calculation (Schedule flags, "due in N working days",
+  reminders, the plan below) reads org-wide leave plus project holidays.
+
+### 6b. Team calendar — new screen "Leave"
+
+- **Grid:** people × days for a month, scrollable.
+  - leave as coloured blocks, one colour per leave type, with half days as half cells;
+  - holidays as full grey columns, weekends shaded;
+  - today's column marked.
+- **"Who's out" strip** on top: today, this week, next week, with avatars.
+- **Filter:** this project's team (default), one team/role, or the whole organisation. Org
+  admins and the super admin get the whole organisation; it also appears as a tab on the
+  Organisation page.
+- **Adding leave:** click or drag over a person's cells, then pick a type, half day and note.
+  The same rules as 6a decide whose row you can write on.
+- **Under each day:** "N of M away", and the cell turns amber past a threshold the admin sets
+  (default: a third of the team).
+- **Later, not in this step:** an iCal feed per person, for Outlook/Google.
+
+### 6c. Planning in working days or calendar days — V15
+
+- `owners` gains two columns:
+  - `duration_days` (INT NULL);
+  - `duration_unit` (`working` | `calendar`, NULL when the plan is just two dates).
+- **Project setting** "Plan durations in": working days (default) or calendar days. The
+  assignment form offers both and starts on the project's.
+- **The assignment form** (TeamPanel, AssignmentsGrid) takes a start and either a due date or a
+  duration, and keeps the other in step:
+  - **Working days:** the due date is found by counting forward from the start, skipping
+    weekends, holidays and *that person's* leave. Example: start Mon 14 Dec, 5 working days,
+    leave on Wed → due Mon 21 Dec. The form says "6 calendar days, includes 1 day of leave".
+  - **Calendar days:** due = start + N − 1. Leave inside the range is shown as a warning
+    ("2 days of leave inside this plan") and does not move the date.
+- **Leave added later** that lands inside a planned working-days assignment:
+  - the assignment gets a new flag, **leave in plan**;
+  - the managers and the person get a notification;
+  - the assignment row offers **"Shift due by 2 days"** in one click.
+  - Dates are never moved silently. A lead may already have promised them.
+- Calculated in one shared function (`lib/shared/schedule.ts`, mirrored in Java for reminders
+  and the flag), with tests for weekends, holidays, half days, leave on the start day, and a
+  leave that spans the whole plan.
+
+### 6d. The Plan — the Schedule screen becomes a timeline
+
+The Schedule screen is kept and grows, rather than being replaced. Its route, flags and filters
+stay.
+
+- **Two views of the same data:**
+  - **By work:** module → sub-module → sub-activity, collapsible. Each row shows its
+    assignments as bars, coloured by team/role, with initials on each bar.
+  - **By person** (Float-style): one lane per person. It shows every assignment they hold *in
+    this project* and *all their leave*, so the interleaving is visible at a glance. A thin
+    load line under the lane shows assignments per day; for Org admins it counts across
+    projects.
+- **Timeline:**
+  - zoom: 2 weeks / 6 weeks / quarter;
+  - a today line;
+  - "Working days only" toggle, which collapses weekends and holidays;
+  - prod and FNI dates shown as milestones where a sub-module has them.
+- **Drag:**
+  - drag a bar to move it, or its end to resize it, with `assignment.manage`;
+  - in working-days mode, moving keeps the duration and re-counts the end;
+  - every move goes through the same API as the form, so audit and notifications are unchanged.
+- **Leave on bars:** shown inside bars as a hatched gap, not only behind them.
+- **Kept:** actual line, log dots, the slipping / quiet / at-risk flags, plus the new **leave in
+  plan** flag.
+- **Not in this step:** dependencies between assignments (arrows). Worth doing if the PM asks
+  after seeing it.
+
+### 6e. A livelier UI
+
+- **Mock-ups first.** Two screens (My work and the Plan) in the new look, shown to the PM
+  before any screen changes. Then it rolls out through the tokens and `primitives.tsx`, so most
+  screens change without being rewritten one by one.
+- **Proposed:**
+  - **Colour with meaning:**
+    - status pills (Not started grey, Active blue, Done green, Overdue red, At risk amber);
+    - one colour per leave type;
+    - a colour per project, picked by the admin, shown in the switcher and on Organisation
+      rows;
+    - the steel accent stays as the brand colour.
+  - **People as avatars:** initials in a colour derived from the email, on chips, bars, grids
+    and pickers, with the name on hover.
+  - **Softer surfaces:** 6px radius on cards, inputs and buttons; light shadow on cards; more
+    white space on dense tables; zebra rows on big grids.
+  - **Navigation:** a left sidebar (icons + labels, collapsible) instead of the long top tab
+    row, which already wraps on smaller screens. Project switcher at the top of the sidebar;
+    inbox and profile top-right.
+  - **Feel:**
+    - skeleton loading instead of blank screens;
+    - toasts for saved/failed;
+    - empty states with one clear action ("No leave this month — Add leave");
+    - ⌘K quick jump to a project, person, sub-module or ticket.
+  - **Charts where numbers are lists today:** readiness rings on modules, a small burn-down on
+    the project overview, a load bar per person on Organisation.
+  - **Dark mode:** a token set, nearly free once the colours are tokens. Low priority.
+- **Kept:** Barlow / Barlow Condensed, the density scale, and keyboard and screen-reader
+  behaviour. Status still has an icon or text besides its colour, so it reads in greyscale and
+  for colour-blind people.
+
+### Order
+
+1. **Deploy V5–V14** and show the PM the Schedule and leave as they are now. Their answer may
+   change 6b–6d.
+2. **6e mock-ups**, in parallel with 6a. The look decides how 6b and 6d are drawn.
+3. **6a** (leave per person, V15) — everything else reads leave through it.
+4. **6c** (durations, same V15) — the shared working-day function first, with tests.
+5. **6b** (team calendar).
+6. **6d** (the Plan).
+7. **6e rollout** across the remaining screens.
+
+Each step ships on its own. 6a and 6c share one migration if they are built together.
+
+### Still to decide
+
+- **Replacing the design rules.** The tokens file calls the current monochrome rules "final" and
+  forbids red/amber/green for status. The review asks for the opposite. Planned: replace them,
+  after the PM approves the mock-ups. Whoever owns that design bundle should agree.
+- **When leave lands inside planned work:** flag and offer a one-click shift (planned), or move
+  due dates automatically.
+- **Default unit:** working days (planned) or calendar days.
+- **Navigation:** left sidebar (planned) or keep the top tabs and only restyle them.
+- **Leave approval:** leave is recorded, not requested, today. Does the PM want request →
+  approve? Not planned unless asked.
 
 ## How each phase is built
 
