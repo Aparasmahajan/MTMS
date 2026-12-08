@@ -650,7 +650,7 @@ Each step can be deployed on its own.
 - How the account and the organisation are named once someone is in several organisations: the
   header shows "Organisation · Project".
 
-## Phase 6 — Team leave, planning in days, a livelier UI — PLANNED
+## Phase 6 — Team leave, planning in days, a livelier UI, allocation — PLANNED
 
 ### What was asked (project manager's review, 8 Dec)
 
@@ -833,6 +833,103 @@ stay.
   behaviour. Status still has an icon or text besides its colour, so it reads in greyscale and
   for colour-blind people.
 
+### 6f. Allocation: how much of a person each project has — V16
+
+**Asked (8 Dec):** someone on two or three projects is, say, 20% on one and 30% on another; the
+rest of their time is free. The admins should see that, so another project can use the free
+part, or ask a project admin to give some of theirs up. The aim is to use people well across the
+organisation. **Only admins and above see it.**
+
+**What it is.** An *allocation* is a share of a person's working time that a project holds:
+20%, 30%. It is what was agreed, set by hand. It is not the same as the work assigned:
+Workload (the tab built in `cab1143`) counts assignments; allocation is the share promised. Both
+are shown side by side, and a difference between them is itself useful. For example, 50%
+allocated with nothing assigned, or 10% allocated with six open assignments.
+
+**Data — V16 `allocations`:**
+
+| Column | |
+|---|---|
+| `tenant_id`, `user_id`, `project_id` | one person in one project |
+| `percent` | 5–100, in steps of 5 |
+| `from_date`, `to_date` | `to_date` optional: "50% until 31 Jan" |
+| `note` | why, optional, up to 300 characters |
+| `set_by`, `set_at` | who set it and when |
+
+- A person may have several rows per project as long as their dates do not overlap. This allows
+  "50% until 31 Jan, then 20%".
+- **Free** = 100% − the sum of allocations on a given day. Leave is not taken from it: leave is
+  shown beside it, as in Workload.
+- Every change goes to the audit feed of the project it belongs to.
+
+**Who sees it:**
+- **Super admin, Org admin, and Admin of all projects:** every person, every project.
+- **A project's own admins** (Admin or Sub-admin on that project): everybody on their project,
+  plus *each of those people's totals elsewhere*, as project key and %. That is the point: the
+  admin of ALPHA sees that Dev is 20% here, 30% on BETA and 50% free.
+  - They don't see people who aren't on their project, other than through the "Who is free"
+    list below.
+  - They don't see notes written in other projects.
+- **Nobody else.** The person themselves doesn't see it either. That is as asked; say so if the
+  person should see their own allocation.
+- **Rule:** shown with `allocation.view`, a new permission held by Admin, Sub-admin and Org
+  admin. Super admin sees it always.
+
+**Who sets it:**
+- **A project's admin** (`allocation.manage`, new; Admin and Sub-admin) sets their own
+  project's share. They can take **only what is free**: a save that would take the person over
+  100% is refused with "Dev has 50% free from 14 Dec; ask BETA's admins for more" and a button
+  that opens the request (below). One project can never quietly take time another was given.
+- **Org admin and super admin** set any project's share. They may go over 100% only by ticking
+  "over-allocate", which is shown as such everywhere. Sometimes it is meant, for a short crunch.
+- Lowering or ending your own project's share is always allowed. It frees the time at once, and
+  the Org admins are told.
+
+**Asking for someone — Requests (5d) grow one kind:**
+- **New kind `share`:** "Can ALPHA have 30% of Dev from 14 Dec to 31 Jan?"
+  - **Who can raise it:** the admin of the project that wants the person, as well as the Org
+    admin. Today only `org.request` holders raise requests, so a project admin's right to raise
+    is limited to this one kind.
+  - **Who it goes to:** the admins of the project(s) the person is allocated to, or the Org
+    admins if the person is not allocated anywhere.
+- **Accepting it applies it.** The giving project's share goes down and the asking project's
+  share goes up, in one step, audited under both projects. This is the one request that changes
+  something by itself. It is safe because it is the owner of the time who accepts. If the
+  person is not yet a member of the asking project, accepting adds them with the role named in
+  the request.
+- **Declined:** nothing changes; the reply thread says why.
+
+**Where it shows:**
+- **Organisation → People:**
+  - a column "Allocated", e.g. `ALPHA 20 · BETA 30 · free 50`, plus a small stacked bar;
+  - a filter "At least N% free".
+- **Organisation → Workload:** an allocation line under each person's name. The leave hatching
+  stays.
+- **Organisation → a new "Who is free" list:**
+  - people with free time from a chosen date, most free first, with their skills/role and
+    current projects;
+  - a project admin sees this list as well, read-only, so they know whom to ask;
+  - "Ask for…" opens a `share` request.
+- **Project → Configure → Team & assignments:** each member's share here, their share
+  elsewhere, and what is free. "Set share" is shown for those who may set it.
+- **Person tab:** allocation history (who set what, when), and a 12-week strip of allocated vs
+  free.
+
+**Not in this step:**
+- Hours-based capacity, e.g. "Dev works 32 h a week". Percent is enough until someone asks.
+- Automatic allocation from assignments.
+
+**Tests:**
+- **Allocation:**
+  - the 100% rule at the boundaries (exactly 100%, overlapping date ranges, an end date the day
+    before the next start);
+  - a project admin refused another project's row, and their totals view not leaking notes;
+  - over-allocation by an Org admin.
+- **The `share` request:**
+  - accepted moves both shares atomically;
+  - accepted when the giver no longer has that much to give is refused at accept time.
+- **e2e:** visibility by role — Developer and QA get 403 on every allocation route.
+
 ### Order
 
 1. **Deploy V5–V14** and show the PM the Schedule and leave as they are now. Their answer may
@@ -843,6 +940,8 @@ stay.
 5. **6b** (team calendar).
 6. **6d** (the Plan).
 7. **6e rollout** across the remaining screens.
+8. **6f** (allocation, V16): stands on its own and needs only Requests (5d) and the Workload tab.
+   It can move ahead of 6b–6d if it is wanted sooner. It is the smallest of the data changes.
 
 Each step ships on its own. 6a and 6c share one migration if they are built together.
 
@@ -857,6 +956,10 @@ Each step ships on its own. 6a and 6c share one migration if they are built toge
 - **Navigation:** left sidebar (planned) or keep the top tabs and only restyle them.
 - **Leave approval:** leave is recorded, not requested, today. Does the PM want request →
   approve? Not planned unless asked.
+- **Allocation (6f):**
+  - Should the person see their own allocation? Planned: no, as asked.
+  - Should a project admin's save be refused above 100% (planned), or only warned?
+  - Should Sub-admins set shares, or only Admins? Planned: both, for their own project.
 
 ## How each phase is built
 
