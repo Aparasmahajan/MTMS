@@ -13,15 +13,18 @@ Ports: **API 6011**, **web app 6010**. JAR: `mtms-api-1.0.0-SNAPSHOT.jar`.
 
 ---
 
-## Right now — shipping the 7 Dec release
+## Shipped 8 Dec — Phase 5 (V11–V14)
 
-**Not deployed yet.** The web app was built from `addn` at `7c1ee55`, and the jar from the commit
-after it, which adds V14. Both halves changed, and **there are ten migrations, V5 → V14**:
-production was at V4 in the 2 Dec dump. V10 deletes data and V11 moves
-every password into a new `accounts` table, so this deploy starts with a backup and cannot be
-undone by putting the old files back.
+**Deployed to HRMSPRODUCTION on 8 Dec 2026, 11:41.** Flyway found the schema at **version 10**,
+not 4 as in the 2 Dec dump: V5–V10 had already gone out in an earlier deploy. It applied **V11,
+V12, V13 and V14** in 0.6 s ("now at version v14"). The web bundle's `BUILD_ID` on the server is
+`txQ1wcLynvilmByFA3Cm2`, the one built, and pm2 shows `mtms-api` and `mtms-web` online and saved.
 
-What is in it (PLAN.md has the detail):
+**Step 5's checks and the browser checks had not been reported back when this was written.**
+Run them if nobody has, and note the result here.
+
+What the 7 Dec build carries, since 18 Sept (PLAN.md has the detail). Everything up to V10 was
+already live; V11 onwards is new with this deploy:
 
 - **Team assignments**: several people per team on each module, sub-module and sub-activity,
   with dates and status, plus the **My work** screen. This replaces the typed-in owner.
@@ -49,7 +52,7 @@ What is in it (PLAN.md has the detail):
   could create projects but not tick a deliverable, goes back to View project and Update
   deliverables.
 
-The artefacts built for it:
+The artefacts, built from `addn` at `f0fc93a` (web unchanged since `7c1ee55`):
 
 | | Bytes | md5 |
 |---|---|---|
@@ -57,128 +60,160 @@ The artefacts built for it:
 | `mtms-frontend.tar.gz` | 4,779,568 | `3fa10d107f2848cbdeef17c567beb165` |
 | `.next/BUILD_ID` | | `txQ1wcLynvilmByFA3Cm2` |
 
-Both were built the way `scripts/release.sh package` builds them. The web app was built with
-`API_PROXY_TARGET=http://localhost:6011` and an empty `NEXT_PUBLIC_API_BASE_URL`. The jar was
-packaged with its tests run: 348 passed, MySQL ones included.
+### What went wrong on the day, so it does not next time
 
-Tested on `7c1ee55`:
+- **The variables were not set in the server shell.** `cd $WEB_DIR && … tar -xzf $WEB` failed
+  with `tar: option requires an argument -- 'f'`: `$WEB` was empty, and `$WEB_DIR` too, so `cd`
+  went home and `rm -rf dist-frontend` ran in `~` (harmless; nothing was there). **Every new
+  `ssh` session starts with none of them** — paste step 0 first, every time. The server block
+  in §0 did not export `WEB` at all; it does now.
+- **The site was down between `pm2 stop` and the second restart** while that was sorted out. If
+  a step fails after `pm2 stop`, fix the variables and finish step 4 straight away; do not
+  leave it stopped while investigating.
+- `pm2 statusB` → `[PM2][ERROR] Command not found` was a typo, not a failure.
+- "Using generated security password" in the API log is Spring's default-user warning. It was
+  there before this release too (10:39 start) and nothing signs in with it.
 
-- backend 348 tests, MySQL ones included, and frontend 74
-- against a running service: `e2e-roles.js` 704/704 twice, `e2e-access.js` 69/69,
-  `e2e-shape.js` 0 missing, and the cross-organisation run 25/25
-- the 2 Dec dump upgrades V4 → V14 cleanly, and its Release mgr, DevOps, QA and Developer roles
-  then hold 11, 3, 3 and 2 permissions
+### The commands, in order
 
-### 1. Back up first [server]
+These are the commands this deploy used, corrected. They work for the next release as they
+are: only the md5s in step 2 and the migration numbers in step 5 change.
 
-V10 permanently removes the 3 original defect rows (their copies as tickets stay), every typed-in
-owner name (18 in the 2 Dec dump) and the "owners" list. V11 moves passwords out of `users` and
-drops the old columns. The backup is the only way back.
+#### 0. Variables — in every new shell
+
+**[local]**, Git Bash, from the repo root:
 
 ```bash
-mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-v14-$(date +%F).sql
-ls -la ~/mtms-before-v14-*.sql                     # not empty
-mysql -u mtms -p mtms -e "SELECT MAX(version) FROM flyway_schema_history WHERE success;"   # expect 4
-mysql -u mtms -p mtms -e "SELECT COUNT(DISTINCT LOWER(TRIM(email))) FROM users;"            # note it: 14 on 2 Dec
+export MTMS_HOST=devteamjava@HRMSPRODUCTION
+export JAR=mtms-api-1.0.0-SNAPSHOT.jar
+export WEB=mtms-frontend.tar.gz
 ```
 
-Keep the files that are running now:
+**[server]**, right after `ssh devteamjava@HRMSPRODUCTION`:
 
 ```bash
+export API_DIR=~/mtms/backend
+export WEB_DIR=~/mtms/frontend
+export ENV_FILE=$API_DIR/mtms.env
+export JAR=mtms-api-1.0.0-SNAPSHOT.jar
+export WEB=mtms-frontend.tar.gz
+export API_PORT=6011
+export WEB_PORT=6010
+echo "$API_DIR | $WEB_DIR | $JAR | $WEB"            # none of the four may be empty
+```
+
+#### 1. Back up [server]
+
+A migration can delete or move data (V10 dropped columns, V11 moved every password), and then
+putting the old files back does not undo it. The dump is the only way back.
+
+```bash
+mysqldump -u mtms -p --single-transaction --routines mtms > ~/mtms-before-$(date +%F).sql
+ls -la ~/mtms-before-*.sql                          # not 0 bytes
+mysql -u mtms -p mtms -e "SELECT MAX(version) FROM flyway_schema_history WHERE success;"   # note it (was 10 on 8 Dec)
+mysql -u mtms -p mtms -e "SELECT COUNT(DISTINCT LOWER(TRIM(email))) FROM users;"            # note it
+
 cp $API_DIR/$JAR $API_DIR/mtms-api.previous.jar
 cp $WEB_DIR/$WEB $WEB_DIR/mtms-frontend.previous.tar.gz
 ```
 
-### 2. Copy and check [local, then server]
+#### 2. Copy and check [local, then server]
+
+**[local]**:
 
 ```bash
-scp mtms-backend/target/$JAR mtms-frontend/$WEB devteamjava@HRMSPRODUCTION:~/mtms/
+md5sum mtms-backend/target/$JAR mtms-frontend/$WEB  # the md5s in the table above
+scp mtms-backend/target/$JAR mtms-frontend/$WEB $MTMS_HOST:~/mtms/
 ```
 
+**[server]**:
+
 ```bash
-md5sum ~/mtms/$JAR ~/mtms/$WEB                     # must match the table above
+md5sum ~/mtms/$JAR ~/mtms/$WEB                      # must be the same two md5s; stop if not
 mv ~/mtms/$JAR $API_DIR/ && mv ~/mtms/$WEB $WEB_DIR/
+md5sum $API_DIR/$JAR $WEB_DIR/$WEB                  # landed where pm2 reads them
 ```
 
-### 3. Optional: the reminder time zone [server]
+#### 3. Optional: reminders at 08:00 IST [server]
 
-A daily job sends due-date reminders at 08:00. Without a zone that is 08:00 server time, which
-may be UTC. To send them at 08:00 IST, add this to `$ENV_FILE`:
+Once only; skip if `grep REMINDERS_ZONE $ENV_FILE` already shows it.
 
 ```bash
-MTMS_REMINDERS_ZONE="Asia/Kolkata"
+echo 'MTMS_REMINDERS_ZONE="Asia/Kolkata"' >> $ENV_FILE
 ```
 
-If you add it, start step 4 with `pm2 start ~/mtms/ecosystem.config.js --update-env` instead of
-the restart line, because only that re-reads `mtms.env` (§0a).
+After a change to `mtms.env`, step 4 ends with `pm2 start ~/mtms/ecosystem.config.js
+--update-env` instead of the `pm2 restart` line: only that re-reads the file (§0a).
 
-### 4. Restart [server]
+#### 4. Restart [server]
+
+The site is down from the first line to the third. Run them together.
 
 ```bash
 pm2 stop mtms-api mtms-web
-cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
+cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB && cat dist-frontend/.next/BUILD_ID
 pm2 restart mtms-api mtms-web --update-env && pm2 save
 ```
 
-The first start runs the ten migrations. On the dump they took a few seconds, so allow
-30 seconds before deciding it is stuck, and watch `pm2 logs mtms-api --lines 80 --nostream`
-for `now at version v14`.
+Then, after about 30 seconds (the API starts in ~10, migrations included):
 
-### 5. Check it is the new build [server]
+```bash
+pm2 status                                          # both online; the ↺ count does not keep climbing
+pm2 logs mtms-api --lines 80 --nostream | grep -E "Migrating|now at version|Started MtmsApplication|ERROR"
+```
+
+A ↺ count that rises on every `pm2 status` means the API is crash-looping: read
+`pm2 logs mtms-api --lines 60 --nostream` before anything else.
+
+#### 5. Check [server]
 
 ```bash
 curl -s -o /dev/null -w 'api %{http_code}\n' http://localhost:$API_PORT/actuator/health   # 200
 curl -s -o /dev/null -w 'web %{http_code}\n' http://localhost:$WEB_PORT/login             # 200
-mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history WHERE version >= 5;"   # 5..14, all 1
-mysql -u mtms -p mtms -e "SHOW TABLES LIKE 'defects';"                                    # empty
-mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM accounts;"                                 # the number noted in step 1
-mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM roles WHERE \`key\` = 'orgadmin';"          # 1 per organisation
-mysql -u mtms -p mtms -e "SELECT \`key\`, JSON_LENGTH(permissions) FROM roles ORDER BY 1;"   # release 11, devops 3, qa 3, dev 2
-cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                 # txQ1wcLynvilmByFA3Cm2
+mysql -u mtms -p mtms -e "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 6;"  # newest first, all 1
+cat $WEB_DIR/dist-frontend/.next/BUILD_ID                                                # the BUILD_ID above
 ```
 
-V5–V14 recorded as successful, with the API healthy, is the proof that the new jar is running:
-only the new jar carries those migrations. Do not use a 401-versus-404 check here. Security
-answers 401 to every unauthenticated path, including routes that do not exist.
+For this release (V11–V14) also:
 
-### 6. Use it [browser]
+```bash
+mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM accounts;"                                 # = distinct emails from step 1
+mysql -u mtms -p mtms -e "SELECT COUNT(*) FROM roles WHERE \`key\` = 'orgadmin';"          # 1 per organisation
+mysql -u mtms -p mtms -e "SELECT \`key\`, JSON_LENGTH(permissions) FROM roles ORDER BY 1;"   # release 11, devops 3, qa 3, dev 2
+```
 
-Sign in as an admin, then as someone who is not one: a developer or QA account. Everything here
-has so far been tested by scripts only.
+The migrations recorded as successful, with the API healthy, prove the new jar is running:
+only it carries them. Do not use a 401-versus-404 check: security answers 401 to every
+unauthenticated path, including routes that do not exist.
 
-- **Everyone can still sign in** with their old password. V11 moved passwords; it did not change
-  them.
-- **Overview** opens and shows the delivery figures.
-- **Configure → Team & assignments**: assign someone to a module, and check it shows on that
-  person's **My work**. The person picker shows name · email.
-- **My work**: log time for today against a sub-activity.
-- **Tickets**: the old defects are there as type *Defect*. Raise one, move it a stage, comment.
-- **Matrix**: tick a deliverable that a process stage follows, and check the **Pipeline** card
-  moves.
-- **Configure → Workflow**: process stages are listed. Their column links are empty until an
-  admin sets them, because no migration sets any.
+#### 6. Use it [browser]
+
+At https://mtms.azalio.io, as an admin and then as someone who is not one:
+
+- **Everyone can still sign in** with their old password (V11 moved passwords, it did not
+  change them).
 - **Access**: anyone whose name is an email has a "needs a name" tag; give them a name. Make the
   company owner an **Org admin** from the "All projects" column.
-- **Organisation** (top nav, for the Admin and the Org admin): the Projects, People and Person
-  tabs show figures. Send a test **Request** to a project, and check that project's admin sees a
-  count on the **Admin** menu and can accept it, reply, and mark it done.
+- **Organisation** (top nav, Admin and Org admin): Projects, People and Person tabs show
+  figures. Send a test **Request** to a project; that project's admin sees a count on the
+  **Admin** menu and can accept it, reply and mark it done.
 - **Invite** somebody new: the link asks for their name as well as a password.
 - **Sanjay, Ritu, Muskan and Narayana** can now work: tick a deliverable as one of them.
+- Super admin: **super admin →** at the bottom of the project switcher opens `/platform`.
 
 One role is left as it was: *engg*, a hidden custom role with no permissions that nobody holds.
 *Developer* no longer has Create projects; nobody held it.
 
-### If it has to be undone
+#### If it has to be undone [server]
 
-Putting the old files back is **not enough**. The old jar reads `users.password_hash`, which V11
-moved, and `sub_modules.owner`, which V10 dropped, so nobody could sign in. Restore the backup
-into an empty schema, so that no V5–V14 tables are left behind to break the next deploy, and put
-the old files back with it:
+Putting the old files back is **not enough** once a migration has run: the old jar reads
+columns the new migrations moved, and nobody could sign in. Restore the dump into an empty
+schema, so no new tables are left behind to break the next deploy, and the old files with it:
 
 ```bash
 pm2 stop mtms-api mtms-web
 mysql -u mtms -p -e "DROP DATABASE mtms; CREATE DATABASE mtms CHARACTER SET utf8mb4;"
-mysql -u mtms -p mtms < ~/mtms-before-v14-YYYY-MM-DD.sql
+mysql -u mtms -p mtms < ~/mtms-before-YYYY-MM-DD.sql
 cp $API_DIR/mtms-api.previous.jar $API_DIR/$JAR
 cp $WEB_DIR/mtms-frontend.previous.tar.gz $WEB_DIR/$WEB
 cd $WEB_DIR && rm -rf dist-frontend && tar -xzf $WEB
@@ -398,6 +433,7 @@ export API_DIR=~/mtms/backend      # the JAR and its environment file
 export WEB_DIR=~/mtms/frontend     # the tarball, and dist-frontend/ unpacked from it
 export ENV_FILE=$API_DIR/mtms.env  # NOT api.env — this server calls it mtms.env
 export JAR=mtms-api-1.0.0-SNAPSHOT.jar
+export WEB=mtms-frontend.tar.gz
 export API_PORT=6011
 export WEB_PORT=6010
 ```
